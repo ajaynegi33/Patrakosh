@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ServerConfig holds validated runtime settings for the Patrakosh Go API.
@@ -15,6 +16,7 @@ type ServerConfig struct {
 	ServerPort     int
 	DatabaseURL    string
 	AllowedOrigins []string
+	SessionTTL     time.Duration
 }
 
 // Load reads configuration from environment variables, falling back to a local .env file if present.
@@ -41,11 +43,18 @@ func Load() (ServerConfig, error) {
 		return ServerConfig{}, errors.New("ALLOWED_ORIGINS must contain at least one origin")
 	}
 
+	sessionTTLHoursRaw := getEnvOrDefault("SESSION_TTL_HOURS", "168")
+	sessionTTLHours, err := strconv.Atoi(sessionTTLHoursRaw)
+	if err != nil || sessionTTLHours < 1 || sessionTTLHours > 720 {
+		return ServerConfig{}, fmt.Errorf("invalid SESSION_TTL_HOURS %q: must be between 1 and 720", sessionTTLHoursRaw)
+	}
+
 	return ServerConfig{
 		AppEnvironment: appEnvironment,
 		ServerPort:     serverPort,
 		DatabaseURL:    databaseURL,
 		AllowedOrigins: allowedOrigins,
+		SessionTTL:     time.Duration(sessionTTLHours) * time.Hour,
 	}, nil
 }
 

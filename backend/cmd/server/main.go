@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"patrakosh/backend/internal/auth"
 	"patrakosh/backend/internal/config"
 	"patrakosh/backend/internal/database"
 	"patrakosh/backend/internal/httpapi"
@@ -72,6 +73,12 @@ func main() {
 			"database": "connected",
 		})
 	})
+
+	authStore := auth.NewStore(pool)
+	passwordHasher := auth.NewPasswordHasher()
+	authRateLimiter := httpapi.NewIPRateLimiter(10, 15*time.Minute)
+	authHandler := httpapi.NewAuthHandler(authStore, passwordHasher, cfg.SessionTTL, authRateLimiter, logger)
+	authHandler.RegisterRoutes(mux)
 
 	corsMiddleware := httpapi.NewCORSMiddleware(cfg.AllowedOrigins)
 	server := &http.Server{
