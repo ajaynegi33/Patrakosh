@@ -19,7 +19,9 @@ type ServerConfig struct {
 
 // Load reads configuration from environment variables, falling back to a local .env file if present.
 func Load() (ServerConfig, error) {
-	loadDotEnvIfPresent(".env", "../.env")
+	if err := loadDotEnvIfPresent(".env", "../.env"); err != nil {
+		return ServerConfig{}, err
+	}
 
 	appEnvironment := getEnvOrDefault("APP_ENV", "development")
 
@@ -68,12 +70,16 @@ func parseCommaSeparatedList(raw string) []string {
 }
 
 // loadDotEnvIfPresent parses simple KEY=VALUE lines without overwriting real OS environment variables.
-func loadDotEnvIfPresent(paths ...string) {
+func loadDotEnvIfPresent(paths ...string) error {
 	for _, path := range paths {
 		file, err := os.Open(path)
 		if err != nil {
-			continue
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return fmt.Errorf("open %s: %w", path, err)
 		}
+
 		scanner := bufio.NewScanner(file)
 		for scanner.Scan() {
 			line := strings.TrimSpace(scanner.Text())
@@ -90,7 +96,13 @@ func loadDotEnvIfPresent(paths ...string) {
 				_ = os.Setenv(key, value)
 			}
 		}
+
+		scanErr := scanner.Err()
 		_ = file.Close()
-		return
+		if scanErr != nil {
+			return fmt.Errorf("read %s: %w", path, scanErr)
+		}
+		return nil
 	}
+	return nil
 }
