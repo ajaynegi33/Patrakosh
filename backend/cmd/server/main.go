@@ -17,6 +17,7 @@ import (
 	"patrakosh/backend/internal/config"
 	"patrakosh/backend/internal/database"
 	"patrakosh/backend/internal/httpapi"
+	"patrakosh/backend/internal/motor"
 )
 
 func main() {
@@ -79,6 +80,10 @@ func main() {
 	authRateLimiter := httpapi.NewIPRateLimiter(10, 15*time.Minute)
 	authHandler := httpapi.NewAuthHandler(authStore, passwordHasher, cfg.SessionTTL, authRateLimiter, logger)
 	authHandler.RegisterRoutes(mux)
+
+	motorStore := motor.NewStore(pool)
+	motorHandler := httpapi.NewMotorHandler(motorStore, authStore, authStore, logger)
+	motorHandler.RegisterRoutes(mux)
 
 	corsMiddleware := httpapi.NewCORSMiddleware(cfg.AllowedOrigins)
 	server := &http.Server{

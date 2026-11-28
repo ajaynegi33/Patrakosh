@@ -1,0 +1,129 @@
+package motor
+
+import (
+	"testing"
+	"time"
+)
+
+func TestCalculateOneYearExpiryDateIndianRules(t *testing.T) {
+	cases := []struct {
+		start string
+		want  string
+	}{
+		{"2026-04-01", "2027-03-31"},
+		{"2026-01-01", "2026-12-31"},
+		{"2024-02-29", "2025-02-28"}, // leap-day start -> Feb 28 next year
+		{"2027-03-01", "2028-02-29"}, // ends on leap day in 2028
+	}
+
+	for _, tc := range cases {
+		start, err := ParseISODate(tc.start)
+		if err != nil {
+			t.Fatalf("parse %s: %v", tc.start, err)
+		}
+		got := FormatISODate(CalculateOneYearExpiryDate(start))
+		if got != tc.want {
+			t.Errorf("start=%s: got expiry %s, want %s", tc.start, got, tc.want)
+		}
+	}
+}
+
+func TestSuggestNextNCBPercentIRDAISlabs(t *testing.T) {
+	cases := []struct {
+		name       string
+		current    int
+		policyType string
+		claimTaken bool
+		daysLapsed int
+		want       int
+	}{
+		{"0 to 20", 0, PolicyTypeComprehensive, false, 0, 20},
+		{"20 to 25", 20, PolicyTypeSAOD, false, 0, 25},
+		{"25 to 35", 25, PolicyTypeComprehensive, false, 0, 35},
+		{"35 to 45", 35, PolicyTypeComprehensive, false, 0, 45},
+		{"45 to 50", 45, PolicyTypeComprehensive, false, 0, 50},
+		{"50 stays 50", 50, PolicyTypeComprehensive, false, 0, 50},
+		{"claim resets to 0", 35, PolicyTypeComprehensive, true, 0, 0},
+		{"TP only always 0", 25, PolicyTypeTPOnly, false, 0, 0},
+		{"lapsed 90 days still saves NCB", 25, PolicyTypeComprehensive, false, 90, 35},
+		{"lapsed 91 days loses NCB", 25, PolicyTypeComprehensive, false, 91, 0},
+	}
+
+	for _, tc := range cases {
+		got := SuggestNextNCBPercent(tc.current, tc.policyType, tc.claimTaken, tc.daysLapsed)
+		if got != tc.want {
+			t.Errorf("%s: got %d, want %d", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestTodayISTAndUrgencyBuckets(t *testing.T) {
+	// 2026-11-28 20:00 UTC is already 2026-11-29 01:30 IST.
+	utcInstant := time.Date(2026, 11, 28, 20, 0, 0, 0, time.UTC)
+	todayIST := TodayIST(utcInstant)
+	if got := FormatISODate(todayIST); got != "2026-11-29" {
+		t.Fatalf("expected IST date 2026-11-29, got %s", got)
+	}
+
+	cases := []struct {
+		expiry string
+		wantD  int
+		wantB  string
+	}{
+		{"2026-08-30", -91, UrgencyLapsedNCBLost},
+		{"2026-11-28", -1, UrgencyLapsedBreakIn},
+		{"2026-11-29", 0, Urgency7Days},
+		{"2026-12-06", 7, Urgency7Days},
+		{"2026-12-07", 8, Urgency30Days},
+		{"2026-12-29", 30, Urgency30Days},
+		{"2026-12-30", 31, UrgencyActive},
+	}
+
+	for _, tc := range cases {
+		exp, _ := ParseISODate(tc.expiry)
+		days, bucket := ClassifyRenewalUrgency(exp, todayIST)
+		if days != tc.wantD || bucket != tc.wantB {
+			t.Errorf("expiry=%s: got (%d, %s), want (%d, %s)", tc.expiry, days, bucket, tc.wantD, tc.wantB)
+		}
+	}
+}
+
+func TestNormalizeIndianMobileAndRegistration(t *testing.T) {
+	mobile, err := NormalizeIndianMobile("+91 98765-43210")
+	if err != nil || mobile != "9876543210" {
+		t.Fatalf("expected 9876543210, got %q err=%v", mobile, err)
+	}
+	if _, err := NormalizeIndianMobile("1234567890"); err == nil {
+		t.Fatal("expected error for invalid non-Indian mobile starting with 1")
+	}
+
+	rc, err := NormalizeRegistrationNumber("mh-12 ab 1234", false)
+	if err != nil || rc != "MH12AB1234" {
+		t.Fatalf("expected MH12AB1234, got %q err=%v", rc, err)
+	}
+
+	newRC, err := NormalizeRegistrationNumber("", true)
+	if err != nil || newRC != "NEW" {
+		t.Fatalf("expected default NEW for unregistered vehicle, got %q err=%v", newRC, err)
+	}
+}
+
+func TestComputePremiumTotalsAndGCVOverride(t *testing.T) {
+	net, gst, gross, err := ComputePremiumTotals(4500.50, 3416.00, nil, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if net != 7916.50 || gst != 1424.97 || gross != 9341.47 {
+		t.Fatalf("unexpected default 18%% totals: net=%.2f gst=%.2f gross=%.2f", net, gst, gross)
+	}
+
+	// Commercial GCV override (e.g., 12% GST on TP component).
+	customGST := 1200.00
+	net2, gst2, gross2, err := ComputePremiumTotals(0, 10000, &customGST, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if net2 != 10000 || gst2 != 1200 || gross2 != 11200 {
+		t.Fatalf("unexpected overridden GST totals: net=%.2f gst=%.2f gross=%.2f", net2, gst2, gross2)
+	}
+}
