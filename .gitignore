@@ -1,0 +1,20 @@
+# Environment & secrets (NEVER commit)
+.env
+.env.*
+!.env.example
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Go backend
+backend/bin/
+backend/*.exe
+backend/coverage.out
+
+# Next.js frontend
+frontend/node_modules/
+frontend/.next/
+frontend/out/
+frontend/next-env.d.ts
+frontend/*.tsbuildinfo
