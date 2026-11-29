@@ -16,7 +16,7 @@ func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 	return f(r)
 }
 
-func TestR2PresignPutAndGetSigV4Format(t *testing.T) {
+func TestR2PresignPutLocksContentLengthAndGetSigV4Format(t *testing.T) {
 	client, err := NewR2Client("acct123", "patrakosh-documents", "AKIA_TEST", "SECRET_TEST")
 	if err != nil {
 		t.Fatalf("NewR2Client failed: %v", err)
@@ -24,12 +24,12 @@ func TestR2PresignPutAndGetSigV4Format(t *testing.T) {
 	fixedNow := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
 	client.nowFunc = func() time.Time { return fixedNow }
 
-	key, err := BuildContentAddressedKey(strings.Repeat("a", 64), "image/webp")
-	if err != nil || key != "blobs/"+strings.Repeat("a", 64)+".webp" {
-		t.Fatalf("unexpected content-addressed key: %q err=%v", key, err)
+	key, err := GenerateUniqueObjectKey("image/webp")
+	if err != nil || !strings.HasPrefix(key, "documents/") || !strings.HasSuffix(key, ".webp") {
+		t.Fatalf("unexpected UUID key: %q err=%v", key, err)
 	}
 
-	putURL, err := client.PresignPut(key, "image/webp", PresignedURLTTL)
+	putURL, err := client.PresignPut(key, "image/webp", 153600, PresignedURLTTL)
 	if err != nil {
 		t.Fatalf("PresignPut failed: %v", err)
 	}
@@ -44,7 +44,7 @@ func TestR2PresignPutAndGetSigV4Format(t *testing.T) {
 	if qPut.Get("X-Amz-Algorithm") != "AWS4-HMAC-SHA256" ||
 		qPut.Get("X-Amz-Credential") != "AKIA_TEST/20261129/auto/s3/aws4_request" ||
 		qPut.Get("X-Amz-Expires") != "300" ||
-		qPut.Get("X-Amz-SignedHeaders") != "content-type;host" ||
+		qPut.Get("X-Amz-SignedHeaders") != "content-length;content-type;host" ||
 		len(qPut.Get("X-Amz-Signature")) != 64 {
 		t.Fatalf("unexpected presigned PUT query params: %v", qPut)
 	}
@@ -63,8 +63,9 @@ func TestR2PresignPutAndGetSigV4Format(t *testing.T) {
 	}
 }
 
-func TestR2SignedHeadAndDeleteAgainstMockTransport(t *testing.T) {
+func TestR2InspectObjectHeaderRangeAndDelete(t *testing.T) {
 	var seenAuthHeader string
+	var seenRangeHeader string
 	var seenMethod string
 
 	client, err := NewR2ClientWithEndpoint("https://mock.r2.local", "patrakosh-documents", "AKIA_TEST", "SECRET_TEST")
@@ -74,15 +75,22 @@ func TestR2SignedHeadAndDeleteAgainstMockTransport(t *testing.T) {
 	client.httpClient = &http.Client{
 		Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
 			seenAuthHeader = r.Header.Get("Authorization")
+			seenRangeHeader = r.Header.Get("Range")
 			seenMethod = r.Method
 			switch r.Method {
-			case http.MethodHead:
+			case http.MethodGet:
 				if strings.HasSuffix(r.URL.Path, "missing.webp") {
 					return &http.Response{StatusCode: http.StatusNotFound, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
 				}
 				h := make(http.Header)
-				h.Set("Content-Length", "153600")
-				return &http.Response{StatusCode: http.StatusOK, ContentLength: 153600, Header: h, Body: io.NopCloser(strings.NewReader(""))}, nil
+				h.Set("Content-Range", "bytes 0-15/153600")
+				webpHeader := "RIFF\x00\x00\x00\x00WEBPVP8 "
+				return &http.Response{
+					StatusCode:    http.StatusPartialContent,
+					ContentLength: int64(len(webpHeader)),
+					Header:        h,
+					Body:          io.NopCloser(strings.NewReader(webpHeader)),
+				}, nil
 			case http.MethodDelete:
 				return &http.Response{StatusCode: http.StatusNoContent, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(""))}, nil
 			default:
@@ -91,20 +99,20 @@ func TestR2SignedHeadAndDeleteAgainstMockTransport(t *testing.T) {
 		}),
 	}
 
-	size, exists, err := client.HeadObject(context.Background(), "blobs/test.webp")
-	if err != nil || !exists || size != 153600 {
-		t.Fatalf("expected exists=true size=153600, got exists=%v size=%d err=%v", exists, size, err)
+	headerBytes, totalSize, exists, err := client.InspectObjectHeader(context.Background(), "documents/test.webp")
+	if err != nil || !exists || totalSize != 153600 || !VerifyMagicBytes("image/webp", headerBytes) {
+		t.Fatalf("unexpected inspect result: exists=%v totalSize=%d magicOK=%v err=%v", exists, totalSize, VerifyMagicBytes("image/webp", headerBytes), err)
 	}
-	if seenMethod != http.MethodHead || !strings.HasPrefix(seenAuthHeader, "AWS4-HMAC-SHA256 Credential=AKIA_TEST/") {
-		t.Fatalf("unexpected signed HEAD header: method=%s auth=%q", seenMethod, seenAuthHeader)
+	if seenMethod != http.MethodGet || seenRangeHeader != "bytes=0-15" || !strings.Contains(seenAuthHeader, "SignedHeaders=host;range;x-amz-content-sha256;x-amz-date") {
+		t.Fatalf("unexpected signed Range GET headers: method=%s range=%q auth=%q", seenMethod, seenRangeHeader, seenAuthHeader)
 	}
 
-	_, missingExists, err := client.HeadObject(context.Background(), "blobs/missing.webp")
+	_, _, missingExists, err := client.InspectObjectHeader(context.Background(), "documents/missing.webp")
 	if err != nil || missingExists {
-		t.Fatalf("expected missing object to return exists=false, got exists=%v err=%v", missingExists, err)
+		t.Fatalf("expected missing object exists=false, got exists=%v err=%v", missingExists, err)
 	}
 
-	if err := client.DeleteObject(context.Background(), "blobs/test.webp"); err != nil {
+	if err := client.DeleteObject(context.Background(), "documents/test.webp"); err != nil {
 		t.Fatalf("DeleteObject failed: %v", err)
 	}
 	if seenMethod != http.MethodDelete {

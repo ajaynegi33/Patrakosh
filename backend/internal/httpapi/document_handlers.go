@@ -5,22 +5,26 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"patrakosh/backend/internal/storage"
 )
 
-// DocumentHandler serves private Cloudflare R2 document upload, dedup, presigned download, and deletion routes.
+// DocumentHandler serves private Cloudflare R2 document upload, magic-byte confirmation, presigned download, and 1-to-1 deletion.
 type DocumentHandler struct {
 	store       *storage.DocumentStore
 	r2          storage.ObjectStorage
+	tokenSigner *storage.UploadTokenSigner
 	sessions    SessionLookup
 	auditWriter AuditWriter
 	logger      *slog.Logger
+	nowFunc     func() time.Time
 }
 
 func NewDocumentHandler(
 	store *storage.DocumentStore,
 	r2 storage.ObjectStorage,
+	tokenSigner *storage.UploadTokenSigner,
 	sessions SessionLookup,
 	auditWriter AuditWriter,
 	logger *slog.Logger,
@@ -28,9 +32,11 @@ func NewDocumentHandler(
 	return &DocumentHandler{
 		store:       store,
 		r2:          r2,
+		tokenSigner: tokenSigner,
 		sessions:    sessions,
 		auditWriter: auditWriter,
 		logger:      logger,
+		nowFunc:     time.Now,
 	}
 }
 
@@ -89,7 +95,7 @@ type presignUploadRequest struct {
 }
 
 func (h *DocumentHandler) handlePresignUpload(w http.ResponseWriter, r *http.Request) {
-	if h.r2 == nil {
+	if h.r2 == nil || h.tokenSigner == nil {
 		writeError(w, http.StatusServiceUnavailable, "document storage is not configured on this server")
 		return
 	}
@@ -118,7 +124,7 @@ func (h *DocumentHandler) handlePresignUpload(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// 1. Check if this exact compressed file is already linked to the same owner + slot.
+	// Same-owner duplicate check only (prevents accidental double-uploads without cross-record blob sharing).
 	existingDoc, alreadyLinked, err := h.store.FindByOwnerAndHash(
 		r.Context(),
 		validated.clientID,
@@ -128,7 +134,7 @@ func (h *DocumentHandler) handlePresignUpload(w http.ResponseWriter, r *http.Req
 		validated.sha256Hash,
 	)
 	if err != nil {
-		h.logger.Error("check owner dedup failed", "error", err)
+		h.logger.Error("check same-owner duplicate failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to check document status")
 		return
 	}
@@ -140,64 +146,45 @@ func (h *DocumentHandler) handlePresignUpload(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// 2. Content-addressed dedup: if R2 already holds this exact compressed blob, link it with 0 bytes uploaded.
-	existingKey, existingSize, blobExists, err := h.store.FindExistingBlobByHash(r.Context(), validated.sha256Hash)
+	// Generate an exclusive server-owned UUID key (documents/<uuid>.<ext>) so clients can never pick/overwrite keys.
+	objectKey, err := storage.GenerateUniqueObjectKey(validated.mimeType)
 	if err != nil {
-		h.logger.Error("check global blob dedup failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to check storage deduplication")
-		return
-	}
-	if blobExists {
-		doc, insertErr := h.store.InsertDocument(r.Context(), storage.InsertDocumentInput{
-			ClientID:              validated.clientID,
-			VehicleID:             validated.vehicleID,
-			PolicyID:              validated.policyID,
-			DocumentType:          validated.documentType,
-			R2ObjectKey:           existingKey,
-			OriginalFileName:      validated.originalFileName,
-			MimeType:              validated.mimeType,
-			CompressedSizeBytes:   existingSize,
-			SHA256Hash:            validated.sha256Hash,
-			AadhaarLastFourDigits: validated.aadhaarLastFour,
-			UploadedByUserID:      session.User.ID,
-		})
-		if errors.Is(insertErr, storage.ErrOwnerNotFound) {
-			writeError(w, http.StatusNotFound, insertErr.Error())
-			return
-		}
-		if insertErr != nil {
-			h.logger.Error("insert deduplicated document failed", "error", insertErr)
-			writeError(w, http.StatusInternalServerError, "failed to link deduplicated document")
-			return
-		}
-		h.recordDocAudit(r, session.User.ID, "DOCUMENT_UPLOADED", doc.ID, map[string]any{
-			"documentType": doc.DocumentType,
-			"deduplicated": true,
-		})
-		writeJSON(w, http.StatusCreated, map[string]any{
-			"status":   "deduplicated",
-			"document": doc,
-		})
+		writeError(w, http.StatusInternalServerError, "failed to generate storage key")
 		return
 	}
 
-	// 3. Issue a 5-minute presigned R2 PUT URL for direct browser upload.
-	objectKey, err := storage.BuildContentAddressedKey(validated.sha256Hash, validated.mimeType)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	uploadURL, err := h.r2.PresignPut(objectKey, validated.mimeType, storage.PresignedURLTTL)
+	// Sign exact Content-Length + Content-Type so Cloudflare R2 rejects oversized/undersized uploads before storing.
+	uploadURL, err := h.r2.PresignPut(objectKey, validated.mimeType, validated.compressedSizeBytes, storage.PresignedURLTTL)
 	if err != nil {
 		h.logger.Error("presign R2 PUT failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to prepare upload URL")
 		return
 	}
 
+	uploadToken, err := h.tokenSigner.Sign(storage.PendingUploadClaims{
+		R2ObjectKey:           objectKey,
+		ClientID:              validated.clientID,
+		VehicleID:             validated.vehicleID,
+		PolicyID:              validated.policyID,
+		DocumentType:          validated.documentType,
+		OriginalFileName:      validated.originalFileName,
+		MimeType:              validated.mimeType,
+		ExpectedSizeBytes:     validated.compressedSizeBytes,
+		SHA256Hash:            validated.sha256Hash,
+		AadhaarLastFourDigits: validated.aadhaarLastFour,
+		UploadedByUserID:      session.User.ID,
+		ExpiresAt:             h.nowFunc().UTC().Add(storage.UploadTokenTTL),
+	})
+	if err != nil {
+		h.logger.Error("sign upload token failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to prepare upload token")
+		return
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"status":           "upload_required",
-		"r2ObjectKey":      objectKey,
 		"uploadUrl":        uploadURL,
+		"uploadToken":      uploadToken,
 		"expiresInSeconds": int(storage.PresignedURLTTL.Seconds()),
 		"requiredHeaders": map[string]string{
 			"Content-Type": validated.mimeType,
@@ -206,21 +193,11 @@ func (h *DocumentHandler) handlePresignUpload(w http.ResponseWriter, r *http.Req
 }
 
 type confirmUploadRequest struct {
-	ClientID               *string `json:"clientId"`
-	VehicleID              *string `json:"vehicleId"`
-	PolicyID               *string `json:"policyId"`
-	DocumentType           string  `json:"documentType"`
-	R2ObjectKey            string  `json:"r2ObjectKey"`
-	OriginalFileName       string  `json:"originalFileName"`
-	MimeType               string  `json:"mimeType"`
-	CompressedSizeBytes    int64   `json:"compressedSizeBytes"`
-	SHA256Hash             string  `json:"sha256Hash"`
-	AadhaarLastFourDigits  *string `json:"aadhaarLastFourDigits"`
-	AadhaarMaskedConfirmed bool    `json:"aadhaarMaskedConfirmed"`
+	UploadToken string `json:"uploadToken"`
 }
 
 func (h *DocumentHandler) handleConfirmUpload(w http.ResponseWriter, r *http.Request) {
-	if h.r2 == nil {
+	if h.r2 == nil || h.tokenSigner == nil {
 		writeError(w, http.StatusServiceUnavailable, "document storage is not configured on this server")
 		return
 	}
@@ -232,33 +209,30 @@ func (h *DocumentHandler) handleConfirmUpload(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	validated, err := validateDocumentMetadata(
-		payload.ClientID,
-		payload.VehicleID,
-		payload.PolicyID,
-		payload.DocumentType,
-		payload.OriginalFileName,
-		payload.MimeType,
-		payload.CompressedSizeBytes,
-		payload.SHA256Hash,
-		payload.AadhaarLastFourDigits,
-		payload.AadhaarMaskedConfirmed,
-	)
-	if err != nil {
+	claims, err := h.tokenSigner.Verify(payload.UploadToken, h.nowFunc())
+	if errors.Is(err, storage.ErrExpiredUploadToken) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-
-	expectedKey, err := storage.BuildContentAddressedKey(validated.sha256Hash, validated.mimeType)
-	if err != nil || strings.TrimSpace(payload.R2ObjectKey) != expectedKey {
-		writeError(w, http.StatusBadRequest, "r2ObjectKey does not match content hash and MIME type")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid uploadToken")
+		return
+	}
+	if claims.UploadedByUserID != session.User.ID {
+		writeError(w, http.StatusForbidden, "uploadToken belongs to a different user")
 		return
 	}
 
-	// Verify the blob truly exists in R2 and check its actual size at the trust boundary.
-	actualSizeBytes, exists, err := h.r2.HeadObject(r.Context(), expectedKey)
+	maxAllowedSize, allowed := storage.MaxSizeForMime(claims.MimeType)
+	if !allowed {
+		writeError(w, http.StatusBadRequest, "unsupported MIME type")
+		return
+	}
+
+	// Read only the first 16 bytes from R2 to verify existence, exact byte size, and real binary magic bytes.
+	headerBytes, actualSizeBytes, exists, err := h.r2.InspectObjectHeader(r.Context(), claims.R2ObjectKey)
 	if err != nil {
-		h.logger.Error("R2 HEAD verify failed", "error", err)
+		h.logger.Error("R2 header inspect failed", "error", err)
 		writeError(w, http.StatusBadGateway, "failed to verify uploaded file in storage")
 		return
 	}
@@ -266,27 +240,37 @@ func (h *DocumentHandler) handleConfirmUpload(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusBadRequest, "uploaded file was not found in storage; retry upload")
 		return
 	}
-	if actualSizeBytes <= 0 || actualSizeBytes > validated.maxAllowedSize {
-		_ = h.r2.DeleteObject(r.Context(), expectedKey)
-		writeError(w, http.StatusBadRequest, "uploaded file exceeds the allowed size limit")
+	if actualSizeBytes <= 0 || actualSizeBytes != claims.ExpectedSizeBytes || actualSizeBytes > maxAllowedSize {
+		_ = h.r2.DeleteObject(r.Context(), claims.R2ObjectKey)
+		writeError(w, http.StatusBadRequest, "uploaded file size does not match declared size or exceeds limit")
+		return
+	}
+	if !storage.VerifyMagicBytes(claims.MimeType, headerBytes) {
+		_ = h.r2.DeleteObject(r.Context(), claims.R2ObjectKey)
+		writeError(w, http.StatusBadRequest, "uploaded file content does not match declared file type")
 		return
 	}
 
 	doc, err := h.store.InsertDocument(r.Context(), storage.InsertDocumentInput{
-		ClientID:              validated.clientID,
-		VehicleID:             validated.vehicleID,
-		PolicyID:              validated.policyID,
-		DocumentType:          validated.documentType,
-		R2ObjectKey:           expectedKey,
-		OriginalFileName:      validated.originalFileName,
-		MimeType:              validated.mimeType,
+		ClientID:              claims.ClientID,
+		VehicleID:             claims.VehicleID,
+		PolicyID:              claims.PolicyID,
+		DocumentType:          claims.DocumentType,
+		R2ObjectKey:           claims.R2ObjectKey,
+		OriginalFileName:      claims.OriginalFileName,
+		MimeType:              claims.MimeType,
 		CompressedSizeBytes:   actualSizeBytes,
-		SHA256Hash:            validated.sha256Hash,
-		AadhaarLastFourDigits: validated.aadhaarLastFour,
+		SHA256Hash:            claims.SHA256Hash,
+		AadhaarLastFourDigits: claims.AadhaarLastFourDigits,
 		UploadedByUserID:      session.User.ID,
 	})
 	if errors.Is(err, storage.ErrOwnerNotFound) {
+		_ = h.r2.DeleteObject(r.Context(), claims.R2ObjectKey)
 		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if errors.Is(err, storage.ErrAlreadyConfirmed) {
+		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
 	if err != nil {
@@ -362,7 +346,7 @@ func (h *DocumentHandler) handleDeleteDocument(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	objectKey, remainingRefs, err := h.store.DeleteDocumentAndCheckRefCount(r.Context(), documentID)
+	objectKey, err := h.store.DeleteDocument(r.Context(), documentID)
 	if errors.Is(err, storage.ErrDocumentNotFound) {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -373,28 +357,25 @@ func (h *DocumentHandler) handleDeleteDocument(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if remainingRefs == 0 {
-		if delErr := h.r2.DeleteObject(r.Context(), objectKey); delErr != nil {
-			h.logger.Warn("failed to delete unreferenced R2 blob", "r2ObjectKey", objectKey, "error", delErr)
-		}
+	// Clean 1-to-1 object deletion — zero shared-blob ref-counting race conditions.
+	if delErr := h.r2.DeleteObject(r.Context(), objectKey); delErr != nil {
+		h.logger.Warn("failed to delete R2 document object", "r2ObjectKey", objectKey, "error", delErr)
 	}
 
-	h.recordDocAudit(r, session.User.ID, "DOCUMENT_DELETED", documentID, map[string]any{
-		"blobDeleted": remainingRefs == 0,
-	})
+	h.recordDocAudit(r, session.User.ID, "DOCUMENT_DELETED", documentID, nil)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 type validatedDocMetadata struct {
-	clientID         *string
-	vehicleID        *string
-	policyID         *string
-	documentType     string
-	originalFileName string
-	mimeType         string
-	maxAllowedSize   int64
-	sha256Hash       string
-	aadhaarLastFour  *string
+	clientID            *string
+	vehicleID           *string
+	policyID            *string
+	documentType        string
+	originalFileName    string
+	mimeType            string
+	compressedSizeBytes int64
+	sha256Hash          string
+	aadhaarLastFour     *string
 }
 
 func validateDocumentMetadata(
@@ -463,15 +444,15 @@ func validateDocumentMetadata(
 	}
 
 	return validatedDocMetadata{
-		clientID:         clientID,
-		vehicleID:        vehicleID,
-		policyID:         policyID,
-		documentType:     docType,
-		originalFileName: fileName,
-		mimeType:         mimeType,
-		maxAllowedSize:   maxSize,
-		sha256Hash:       sha256Hash,
-		aadhaarLastFour:  aadhaarLastFour,
+		clientID:            clientID,
+		vehicleID:           vehicleID,
+		policyID:            policyID,
+		documentType:        docType,
+		originalFileName:    fileName,
+		mimeType:            mimeType,
+		compressedSizeBytes: sizeBytes,
+		sha256Hash:          sha256Hash,
+		aadhaarLastFour:     aadhaarLastFour,
 	}, nil
 }
 

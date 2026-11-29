@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -22,13 +23,14 @@ const (
 	unsignedPayload   = "UNSIGNED-PAYLOAD"
 	PresignedURLTTL   = 5 * time.Minute
 	maxPresignSeconds = 604800
+	headerInspectMax  = 16
 )
 
 // ObjectStorage defines the minimal R2 operations needed by DocumentHandler (enables clean unit tests).
 type ObjectStorage interface {
-	PresignPut(objectKey string, contentType string, expires time.Duration) (string, error)
+	PresignPut(objectKey string, contentType string, contentLength int64, expires time.Duration) (string, error)
 	PresignGet(objectKey string, downloadFileName string, inline bool, expires time.Duration) (string, error)
-	HeadObject(ctx context.Context, objectKey string) (sizeBytes int64, exists bool, err error)
+	InspectObjectHeader(ctx context.Context, objectKey string) (headerBytes []byte, totalSizeBytes int64, exists bool, err error)
 	DeleteObject(ctx context.Context, objectKey string) error
 }
 
@@ -48,7 +50,7 @@ func NewR2Client(accountID, bucketName, accessKeyID, secretAccessKey string) (*R
 	return NewR2ClientWithEndpoint(endpoint, bucketName, accessKeyID, secretAccessKey)
 }
 
-// NewR2ClientWithEndpoint allows overriding the R2 base URL (useful for httptest unit tests).
+// NewR2ClientWithEndpoint allows overriding the R2 base URL (useful for mock transport tests).
 func NewR2ClientWithEndpoint(endpoint, bucketName, accessKeyID, secretAccessKey string) (*R2Client, error) {
 	parsed, err := url.Parse(strings.TrimRight(strings.TrimSpace(endpoint), "/"))
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
@@ -68,12 +70,13 @@ func NewR2ClientWithEndpoint(endpoint, bucketName, accessKeyID, secretAccessKey 
 	}, nil
 }
 
-// PresignPut returns a short-lived SigV4 presigned PUT URL locked to host and content-type.
-func (c *R2Client) PresignPut(objectKey string, contentType string, expires time.Duration) (string, error) {
-	if strings.TrimSpace(objectKey) == "" || strings.TrimSpace(contentType) == "" {
-		return "", errors.New("objectKey and contentType are required")
+// PresignPut returns a short-lived SigV4 presigned PUT URL locked to exact content-length, content-type, and host.
+func (c *R2Client) PresignPut(objectKey string, contentType string, contentLength int64, expires time.Duration) (string, error) {
+	if strings.TrimSpace(objectKey) == "" || strings.TrimSpace(contentType) == "" || contentLength <= 0 {
+		return "", errors.New("objectKey, contentType, and positive contentLength are required")
 	}
 	signedHeaders := [][2]string{
+		{"content-length", strconv.FormatInt(contentLength, 10)},
 		{"content-type", strings.TrimSpace(contentType)},
 		{"host", c.endpointURL.Host},
 	}
@@ -99,40 +102,46 @@ func (c *R2Client) PresignGet(objectKey string, downloadFileName string, inline 
 	return c.presignURL(http.MethodGet, objectKey, extraQuery, signedHeaders, expires)
 }
 
-// HeadObject verifies an uploaded object exists in R2 and returns its real byte size.
-func (c *R2Client) HeadObject(ctx context.Context, objectKey string) (int64, bool, error) {
-	req, err := c.newSignedRequest(ctx, http.MethodHead, objectKey)
+// InspectObjectHeader fetches only the first 16 bytes (Range: bytes=0-15) and total size from R2.
+// Uses at most 16 bytes of VPS RAM while catching file-type spoofing and size mismatches.
+func (c *R2Client) InspectObjectHeader(ctx context.Context, objectKey string) ([]byte, int64, bool, error) {
+	rangeHeader := fmt.Sprintf("bytes=0-%d", headerInspectMax-1)
+	req, err := c.newSignedRequest(ctx, http.MethodGet, objectKey, [][2]string{
+		{"range", rangeHeader},
+	})
 	if err != nil {
-		return 0, false, err
+		return nil, 0, false, err
 	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return 0, false, fmt.Errorf("r2 head request: %w", err)
+		return nil, 0, false, fmt.Errorf("r2 range inspect request: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode == http.StatusNotFound {
-		return 0, false, nil
+		return nil, 0, false, nil
 	}
-	if resp.StatusCode != http.StatusOK {
-		return 0, false, fmt.Errorf("r2 head unexpected status %d", resp.StatusCode)
+	if resp.StatusCode == http.StatusRequestedRangeNotSatisfiable {
+		// Empty 0-byte object exists in storage; return size=0 so caller rejects and deletes it.
+		return nil, 0, true, nil
+	}
+	if resp.StatusCode != http.StatusPartialContent && resp.StatusCode != http.StatusOK {
+		return nil, 0, false, fmt.Errorf("r2 inspect unexpected status %d", resp.StatusCode)
 	}
 
-	contentLength := resp.ContentLength
-	if contentLength < 0 {
-		if raw := strings.TrimSpace(resp.Header.Get("Content-Length")); raw != "" {
-			if parsed, parseErr := strconv.ParseInt(raw, 10, 64); parseErr == nil {
-				contentLength = parsed
-			}
-		}
+	headerBytes, err := io.ReadAll(io.LimitReader(resp.Body, headerInspectMax))
+	if err != nil {
+		return nil, 0, false, fmt.Errorf("read r2 header bytes: %w", err)
 	}
-	return contentLength, true, nil
+
+	totalSize := parseTotalSizeFromResponse(resp, int64(len(headerBytes)))
+	return headerBytes, totalSize, true, nil
 }
 
-// DeleteObject removes a blob from R2 (called only once zero DB rows reference it).
+// DeleteObject removes a 1-to-1 document object from R2.
 func (c *R2Client) DeleteObject(ctx context.Context, objectKey string) error {
-	req, err := c.newSignedRequest(ctx, http.MethodDelete, objectKey)
+	req, err := c.newSignedRequest(ctx, http.MethodDelete, objectKey, nil)
 	if err != nil {
 		return err
 	}
@@ -202,18 +211,21 @@ func (c *R2Client) presignURL(
 	return finalURL, nil
 }
 
-func (c *R2Client) newSignedRequest(ctx context.Context, method string, objectKey string) (*http.Request, error) {
+func (c *R2Client) newSignedRequest(ctx context.Context, method string, objectKey string, extraHeaders [][2]string) (*http.Request, error) {
 	now := c.nowFunc().UTC()
 	amzDate := now.Format("20060102T150405Z")
 	dateStamp := now.Format("20060102")
 	credentialScope := fmt.Sprintf("%s/%s/%s/aws4_request", dateStamp, r2Region, r2Service)
 
 	canonicalURI := c.canonicalPath(objectKey)
-	headers := [][2]string{
-		{"host", c.endpointURL.Host},
-		{"x-amz-content-sha256", emptyBodySHA256},
-		{"x-amz-date", amzDate},
-	}
+	headers := make([][2]string, 0, 3+len(extraHeaders))
+	headers = append(headers,
+		[2]string{"host", c.endpointURL.Host},
+		[2]string{"x-amz-content-sha256", emptyBodySHA256},
+		[2]string{"x-amz-date", amzDate},
+	)
+	headers = append(headers, extraHeaders...)
+
 	canonicalHeaders, signedHeaderList := buildCanonicalHeaders(headers)
 
 	canonicalRequest := strings.Join([]string{
@@ -241,8 +253,31 @@ func (c *R2Client) newSignedRequest(ctx context.Context, method string, objectKe
 	}
 	req.Header.Set("X-Amz-Date", amzDate)
 	req.Header.Set("X-Amz-Content-Sha256", emptyBodySHA256)
+	for _, kv := range extraHeaders {
+		req.Header.Set(kv[0], kv[1])
+	}
 	req.Header.Set("Authorization", authHeader)
 	return req, nil
+}
+
+func parseTotalSizeFromResponse(resp *http.Response, fallbackLen int64) int64 {
+	// Format: "bytes 0-15/153600"
+	if contentRange := strings.TrimSpace(resp.Header.Get("Content-Range")); contentRange != "" {
+		if _, totalPart, ok := strings.Cut(contentRange, "/"); ok {
+			if parsed, err := strconv.ParseInt(strings.TrimSpace(totalPart), 10, 64); err == nil && parsed >= 0 {
+				return parsed
+			}
+		}
+	}
+	if resp.ContentLength >= 0 {
+		return resp.ContentLength
+	}
+	if rawLen := strings.TrimSpace(resp.Header.Get("Content-Length")); rawLen != "" {
+		if parsed, err := strconv.ParseInt(rawLen, 10, 64); err == nil && parsed >= 0 {
+			return parsed
+		}
+	}
+	return fallbackLen
 }
 
 func (c *R2Client) canonicalPath(objectKey string) string {

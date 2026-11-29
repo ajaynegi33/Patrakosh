@@ -87,6 +87,7 @@ func main() {
 	motorHandler.RegisterRoutes(mux)
 
 	var r2Client storage.ObjectStorage
+	var uploadTokenSigner *storage.UploadTokenSigner
 	if cfg.R2.IsConfigured() {
 		client, r2Err := storage.NewR2Client(cfg.R2.AccountID, cfg.R2.BucketName, cfg.R2.AccessKeyID, cfg.R2.SecretAccessKey)
 		if r2Err != nil {
@@ -94,13 +95,14 @@ func main() {
 			os.Exit(1)
 		}
 		r2Client = client
+		uploadTokenSigner = storage.NewUploadTokenSigner(cfg.R2.SecretAccessKey)
 		logger.Info("cloudflare r2 private vault enabled", "bucket", cfg.R2.BucketName)
 	} else {
 		logger.Warn("cloudflare r2 credentials not set; document upload and download endpoints will return 503")
 	}
 
 	documentStore := storage.NewDocumentStore(pool)
-	documentHandler := httpapi.NewDocumentHandler(documentStore, r2Client, authStore, authStore, logger)
+	documentHandler := httpapi.NewDocumentHandler(documentStore, r2Client, uploadTokenSigner, authStore, authStore, logger)
 	documentHandler.RegisterRoutes(mux)
 
 	corsMiddleware := httpapi.NewCORSMiddleware(cfg.AllowedOrigins)

@@ -22,6 +22,7 @@ const (
 var (
 	ErrDocumentNotFound = errors.New("document not found")
 	ErrOwnerNotFound    = errors.New("referenced client, vehicle, or policy not found")
+	ErrAlreadyConfirmed = errors.New("this upload has already been confirmed")
 
 	sha256HexRegex        = regexp.MustCompile(`^[a-f0-9]{64}$`)
 	aadhaarLastFourRegex  = regexp.MustCompile(`^[0-9]{4}$`)
@@ -76,7 +77,7 @@ type InsertDocumentInput struct {
 	UploadedByUserID      string
 }
 
-// DocumentStore handles PostgreSQL metadata and ref-counted deduplication for private R2 documents.
+// DocumentStore handles 1-to-1 PostgreSQL metadata for private R2 documents.
 type DocumentStore struct {
 	pool *pgxpool.Pool
 }
@@ -110,19 +111,7 @@ func MaxSizeForMime(mimeType string) (int64, bool) {
 	}
 }
 
-// BuildContentAddressedKey builds a deterministic R2 key so identical compressed files share one blob.
-func BuildContentAddressedKey(sha256Hash string, mimeType string) (string, error) {
-	ext, ok := mimeToExtension[strings.ToLower(strings.TrimSpace(mimeType))]
-	if !ok {
-		return "", errors.New("unsupported MIME type")
-	}
-	if !IsValidSHA256Hex(sha256Hash) {
-		return "", errors.New("invalid SHA-256 hash")
-	}
-	return fmt.Sprintf("blobs/%s.%s", sha256Hash, ext), nil
-}
-
-// FindByOwnerAndHash detects an identical upload already linked to the exact same owner and document slot.
+// FindByOwnerAndHash prevents accidental duplicate uploads on the exact same owner + document slot.
 func (s *DocumentStore) FindByOwnerAndHash(
 	ctx context.Context,
 	clientID *string,
@@ -158,22 +147,6 @@ func (s *DocumentStore) FindByOwnerAndHash(
 	return doc, true, nil
 }
 
-// FindExistingBlobByHash checks whether an identical compressed file is already stored in R2.
-func (s *DocumentStore) FindExistingBlobByHash(ctx context.Context, sha256Hash string) (r2Key string, sizeBytes int64, found bool, err error) {
-	err = s.pool.QueryRow(
-		ctx,
-		`SELECT r2_object_key, compressed_size_bytes FROM documents WHERE sha256_hash = $1 LIMIT 1`,
-		sha256Hash,
-	).Scan(&r2Key, &sizeBytes)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", 0, false, nil
-	}
-	if err != nil {
-		return "", 0, false, fmt.Errorf("find existing blob by hash: %w", err)
-	}
-	return r2Key, sizeBytes, true, nil
-}
-
 func (s *DocumentStore) InsertDocument(ctx context.Context, input InsertDocumentInput) (Document, error) {
 	const insertSQL = `
 		INSERT INTO documents (
@@ -200,8 +173,13 @@ func (s *DocumentStore) InsertDocument(ctx context.Context, input InsertDocument
 	)
 	if err != nil {
 		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && pgErr.Code == "23503" {
-			return Document{}, ErrOwnerNotFound
+		if errors.As(err, &pgErr) {
+			switch pgErr.Code {
+			case "23503":
+				return Document{}, ErrOwnerNotFound
+			case "23505":
+				return Document{}, ErrAlreadyConfirmed
+			}
 		}
 		return Document{}, fmt.Errorf("insert document: %w", err)
 	}
@@ -283,36 +261,18 @@ func (s *DocumentStore) ListDocuments(ctx context.Context, clientID, vehicleID, 
 	return docs, nil
 }
 
-// DeleteDocumentAndCheckRefCount deletes a document row and reports how many other rows still use its R2 blob.
-func (s *DocumentStore) DeleteDocumentAndCheckRefCount(ctx context.Context, documentID string) (r2ObjectKey string, remainingRefs int, err error) {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return "", 0, fmt.Errorf("begin delete document tx: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	err = tx.QueryRow(
+// DeleteDocument removes a document metadata row and returns its exclusively-owned R2 key.
+func (s *DocumentStore) DeleteDocument(ctx context.Context, documentID string) (r2ObjectKey string, err error) {
+	err = s.pool.QueryRow(
 		ctx,
 		`DELETE FROM documents WHERE id = $1 RETURNING r2_object_key`,
 		documentID,
 	).Scan(&r2ObjectKey)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", 0, ErrDocumentNotFound
+		return "", ErrDocumentNotFound
 	}
 	if err != nil {
-		return "", 0, fmt.Errorf("delete document row: %w", err)
+		return "", fmt.Errorf("delete document row: %w", err)
 	}
-
-	if err := tx.QueryRow(
-		ctx,
-		`SELECT COUNT(*) FROM documents WHERE r2_object_key = $1`,
-		r2ObjectKey,
-	).Scan(&remainingRefs); err != nil {
-		return "", 0, fmt.Errorf("count remaining blob references: %w", err)
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return "", 0, fmt.Errorf("commit delete document tx: %w", err)
-	}
-	return r2ObjectKey, remainingRefs, nil
+	return r2ObjectKey, nil
 }
