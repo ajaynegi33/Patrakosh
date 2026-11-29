@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" role="img" aria-labelledby="trazo-empty-title">
+  <title id="trazo-empty-title">All motor insurance renewals caught up</title>
+  <!-- Soft warm paper-cut backdrop halo -->
+  <path d="M52 178 C36 142 42 84 78 58 C112 34 176 38 202 76 C224 108 218 166 184 192 C148 220 72 214 52 178 Z" fill="#EFF6FF" />
+
+  <!-- Ground shadow under policy shield -->
+  <ellipse cx="128" cy="208" rx="64" ry="12" fill="#DBEAFE" />
+
+  <!-- Back policy folder tab (Marigold gouache patch) -->
+  <path d="M62 84 C64 72 74 66 86 67 L116 68 C124 68 129 73 134 79 L186 81 C198 82 204 90 203 102 L198 176 C197 188 189 195 177 195 L74 194 C62 193 56 185 57 173 Z" fill="#FDE68A" stroke="#B45309" stroke-width="5" stroke-linejoin="round" />
+
+  <!-- Main Patrakosh Royal Indigo shield-folder with subtle hand-cut contour -->
+  <path d="M54 98 C55 88 63 82 74 82 L180 83 C191 84 198 91 197 102 L191 180 C190 191 182 198 171 198 L77 197 C66 196 59 189 58 178 Z" fill="#1E3A5F" stroke="#102542" stroke-width="5.5" stroke-linejoin="round" />
+
+  <!-- Upper-left gouache highlight -->
+  <path d="M69 94 C98 92 142 93 174 94 C178 94 181 97 180 101 C146 101 102 101 69 102 C65 102 65 94 69 94 Z" fill="#2B4F7D" />
+
+  <!-- Lower-right subtle shade -->
+  <path d="M78 186 L174 187 C181 187 185 182 186 174 L189 138 C181 164 156 179 78 186 Z" fill="#162D4A" />
+
+  <!-- Crisp cream policy card peeking out -->
+  <path d="M78 66 C79 59 85 55 92 55 L164 56 C171 57 176 62 175 69 L173 98 L77 97 Z" fill="#FFFFFF" stroke="#1E3A5F" stroke-width="4.5" stroke-linejoin="round" />
+  <path d="M94 72 H152" stroke="#94A3B8" stroke-width="5" stroke-linecap="round" />
+  <path d="M94 84 H134" stroke="#CBD5E1" stroke-width="5" stroke-linecap="round" />
+
+  <!-- Emerald confirmation seal with darker colored edge -->
+  <path d="M128 112 C148 111 163 125 162 144 C161 163 147 177 127 177 C108 177 94 163 94 144 C94 125 109 113 128 112 Z" fill="#10B981" stroke="#065F46" stroke-width="5" stroke-linejoin="round" />
+  <path d="M113 145 L123 155 L144 133" stroke="#ECFDF5" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" />
+
+  <!-- Small marigold sparkle accent -->
+  <path d="M206 54 L210 64 L220 67 L210 71 L206 81 L202 71 L192 67 L202 64 Z" fill="#F59E0B" stroke="#B45309" stroke-width="3" stroke-linejoin="round" />
+</svg>

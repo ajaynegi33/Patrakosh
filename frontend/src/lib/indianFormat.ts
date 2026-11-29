@@ -1,0 +1,137 @@
+export type WhatsAppLanguage = "hinglish" | "english" | "hindi";
+
+const inrWholeFormatter = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  maximumFractionDigits: 0,
+});
+
+const inrDecimalFormatter = new Intl.NumberFormat("en-IN", {
+  style: "currency",
+  currency: "INR",
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+
+const indianDateFormatter = new Intl.DateTimeFormat("en-IN", {
+  day: "2-digit",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/**
+ * Formats INR using authentic Indian lakh/crore grouping (e.g. ₹12,48,590).
+ */
+export function formatINR(amount: number, showDecimals = false): string {
+  if (!Number.isFinite(amount)) {
+    return "₹0";
+  }
+  return showDecimals ? inrDecimalFormatter.format(amount) : inrWholeFormatter.format(amount);
+}
+
+/**
+ * Formats an ISO YYYY-MM-DD date string as "05 Dec 2026".
+ */
+export function formatIndianDate(isoDate?: string | null): string {
+  if (!isoDate) {
+    return "—";
+  }
+  const parts = isoDate.split("-");
+  if (parts.length !== 3) {
+    return isoDate;
+  }
+  const year = Number(parts[0]);
+  const month = Number(parts[1]);
+  const day = Number(parts[2]);
+  if (!Number.isFinite(year) || !Number.isFinite(month) || !Number.isFinite(day)) {
+    return isoDate;
+  }
+  return indianDateFormatter.format(new Date(Date.UTC(year, month - 1, day)));
+}
+
+/**
+ * Formats normalized Indian RC numbers ("MH12AB1234" -> "MH 12 AB 1234") for instant scannability.
+ */
+export function formatVehiclePlate(registrationNumber: string, isUnregisteredNew = false): string {
+  if (isUnregisteredNew || registrationNumber === "NEW") {
+    return "NEW · UNREG";
+  }
+  const clean = registrationNumber.trim().toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const match = /^([A-Z]{2})(\d{1,2})([A-Z]{1,3})(\d{1,4})$/.exec(clean);
+  if (match) {
+    return `${match[1]} ${match[2]} ${match[3]} ${match[4]}`;
+  }
+  return clean || "—";
+}
+
+export function pluralize(count: number, singular: string, plural: string): string {
+  return count === 1 ? `1 ${singular}` : `${new Intl.NumberFormat("en-IN").format(count)} ${plural}`;
+}
+
+export interface WhatsAppReminderParams {
+  mobileNumber: string;
+  whatsappNumber?: string | null;
+  clientFullName: string;
+  registrationNumber: string;
+  isUnregisteredNew?: boolean;
+  makeAndModel: string;
+  policyExpiryDate: string;
+  insurerName: string;
+  language?: WhatsAppLanguage;
+}
+
+export function buildWhatsAppReminderText(params: WhatsAppReminderParams): string {
+  const plate = formatVehiclePlate(params.registrationNumber, params.isUnregisteredNew);
+  const formattedDate = formatIndianDate(params.policyExpiryDate);
+  const name = params.clientFullName.trim() || "Sir/Madam";
+  const lang = params.language ?? "hinglish";
+
+  if (lang === "english") {
+    return `Hello ${name}, your ${params.makeAndModel} (${plate}) motor insurance with ${params.insurerName} expires on ${formattedDate}. Please reply here for your renewal quote.`;
+  }
+  if (lang === "hindi") {
+    return `नमस्ते ${name} जी, आपकी ${params.makeAndModel} (${plate}) का ${params.insurerName} मोटर बीमा ${formattedDate} को समाप्त हो रहा है। रिन्यूअल कोट के लिए कृपया यहाँ उत्तर दें।`;
+  }
+  return `Namaste ${name} ji, aapki ${params.makeAndModel} (${plate}) ka ${params.insurerName} insurance ${formattedDate} ko expire ho raha hai. Renewal quote ke liye yahan reply kijiye.`;
+}
+
+/**
+ * Builds a ₹0 official WhatsApp Click-to-Chat link targeting the client's +91 number.
+ */
+export function buildWhatsAppRenewalURL(params: WhatsAppReminderParams): string {
+  const rawPhone = (params.whatsappNumber?.trim() || params.mobileNumber).replace(/[^0-9]/g, "");
+  const phone10 = rawPhone.length === 12 && rawPhone.startsWith("91") ? rawPhone.slice(2) : rawPhone;
+  const text = buildWhatsAppReminderText(params);
+  return `https://wa.me/91${phone10}?text=${encodeURIComponent(text)}`;
+}
+
+export function formatCategoryLabel(category: string): string {
+  switch (category) {
+    case "2W":
+      return "2-Wheeler";
+    case "4W_PRIVATE":
+      return "Private Car";
+    case "GCV":
+      return "Commercial GCV";
+    case "PCV":
+      return "Passenger PCV";
+    case "MISC_D":
+      return "Misc-D";
+    default:
+      return category;
+  }
+}
+
+export function formatPolicyTypeLabel(policyType: string): string {
+  switch (policyType) {
+    case "COMPREHENSIVE":
+      return "Comprehensive";
+    case "SAOD":
+      return "Standalone OD";
+    case "TP_ONLY":
+      return "Third-Party";
+    default:
+      return policyType;
+  }
+}

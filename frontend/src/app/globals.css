@@ -116,8 +116,116 @@ a,
 /* Reduced motion: drop transforms, preserve subtle opacity/color cues */
 @media (prefers-reduced-motion: reduce) {
   .pressable,
-  .pressable:active {
+  .pressable:active,
+  dialog.patrakosh-dialog {
     transition: opacity 150ms ease;
     transform: none !important;
+  }
+}
+
+/* Native <dialog> modal scroll containment & top-layer GPU entrance (modern-web-guidance) */
+dialog.patrakosh-dialog:modal {
+  overscroll-behavior: contain;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
+  width: min(540px, calc(100vw - 20px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  opacity: 1;
+  transform: scale(1) translateY(0);
+  transition:
+    opacity 180ms var(--ease-out),
+    transform 180ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+}
+
+dialog.patrakosh-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(3px);
+}
+
+/* Semantic responsive data table via CSS Container Queries (modern-web-guidance: responsive-table) */
+.ledger-table-wrapper {
+  overflow-x: auto;
+  max-inline-size: 100%;
+  container-type: inline-size;
+}
+
+.ledger-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+}
+
+.ledger-table thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+}
+
+@container (width < 700px) {
+  .ledger-table,
+  .ledger-table tbody,
+  .ledger-table tr,
+  .ledger-table th,
+  .ledger-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .ledger-table thead {
+    display: none;
+  }
+
+  .ledger-table tr {
+    margin-block-end: 10px;
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    background: var(--surface-card);
+    overflow: hidden;
+  }
+
+  .ledger-table tbody th {
+    border-bottom: 1px solid var(--border-subtle);
+    background: #f8fafc;
+    padding: 10px 12px;
+  }
+
+  .ledger-table tbody td {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 12px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+
+  .ledger-table tbody td:last-child {
+    border-bottom: 0;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .ledger-table tbody td[data-label]::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+    padding-top: 2px;
   }
 }
