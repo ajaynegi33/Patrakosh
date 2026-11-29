@@ -10,6 +10,19 @@ import (
 	"time"
 )
 
+// R2Config holds optional Cloudflare R2 private bucket credentials.
+type R2Config struct {
+	AccountID       string
+	BucketName      string
+	AccessKeyID     string
+	SecretAccessKey string
+}
+
+// IsConfigured reports whether all required Cloudflare R2 credentials are present.
+func (r R2Config) IsConfigured() bool {
+	return r.AccountID != "" && r.BucketName != "" && r.AccessKeyID != "" && r.SecretAccessKey != ""
+}
+
 // ServerConfig holds validated runtime settings for the Patrakosh Go API.
 type ServerConfig struct {
 	AppEnvironment string
@@ -17,6 +30,7 @@ type ServerConfig struct {
 	DatabaseURL    string
 	AllowedOrigins []string
 	SessionTTL     time.Duration
+	R2             R2Config
 }
 
 // Load reads configuration from environment variables, falling back to a local .env file if present.
@@ -49,12 +63,24 @@ func Load() (ServerConfig, error) {
 		return ServerConfig{}, fmt.Errorf("invalid SESSION_TTL_HOURS %q: must be between 1 and 720", sessionTTLHoursRaw)
 	}
 
+	r2Cfg := R2Config{
+		AccountID:       strings.TrimSpace(os.Getenv("R2_ACCOUNT_ID")),
+		BucketName:      strings.TrimSpace(os.Getenv("R2_BUCKET_NAME")),
+		AccessKeyID:     strings.TrimSpace(os.Getenv("R2_ACCESS_KEY_ID")),
+		SecretAccessKey: strings.TrimSpace(os.Getenv("R2_SECRET_ACCESS_KEY")),
+	}
+	anyR2Set := r2Cfg.AccountID != "" || r2Cfg.BucketName != "" || r2Cfg.AccessKeyID != "" || r2Cfg.SecretAccessKey != ""
+	if anyR2Set && !r2Cfg.IsConfigured() {
+		return ServerConfig{}, errors.New("partial R2 configuration: R2_ACCOUNT_ID, R2_BUCKET_NAME, R2_ACCESS_KEY_ID, and R2_SECRET_ACCESS_KEY must all be set together")
+	}
+
 	return ServerConfig{
 		AppEnvironment: appEnvironment,
 		ServerPort:     serverPort,
 		DatabaseURL:    databaseURL,
 		AllowedOrigins: allowedOrigins,
 		SessionTTL:     time.Duration(sessionTTLHours) * time.Hour,
+		R2:             r2Cfg,
 	}, nil
 }
 

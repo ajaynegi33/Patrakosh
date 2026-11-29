@@ -18,6 +18,7 @@ import (
 	"patrakosh/backend/internal/database"
 	"patrakosh/backend/internal/httpapi"
 	"patrakosh/backend/internal/motor"
+	"patrakosh/backend/internal/storage"
 )
 
 func main() {
@@ -84,6 +85,23 @@ func main() {
 	motorStore := motor.NewStore(pool)
 	motorHandler := httpapi.NewMotorHandler(motorStore, authStore, authStore, logger)
 	motorHandler.RegisterRoutes(mux)
+
+	var r2Client storage.ObjectStorage
+	if cfg.R2.IsConfigured() {
+		client, r2Err := storage.NewR2Client(cfg.R2.AccountID, cfg.R2.BucketName, cfg.R2.AccessKeyID, cfg.R2.SecretAccessKey)
+		if r2Err != nil {
+			logger.Error("failed to initialize Cloudflare R2 client", "error", r2Err)
+			os.Exit(1)
+		}
+		r2Client = client
+		logger.Info("cloudflare r2 private vault enabled", "bucket", cfg.R2.BucketName)
+	} else {
+		logger.Warn("cloudflare r2 credentials not set; document upload and download endpoints will return 503")
+	}
+
+	documentStore := storage.NewDocumentStore(pool)
+	documentHandler := httpapi.NewDocumentHandler(documentStore, r2Client, authStore, authStore, logger)
+	documentHandler.RegisterRoutes(mux)
 
 	corsMiddleware := httpapi.NewCORSMiddleware(cfg.AllowedOrigins)
 	server := &http.Server{
