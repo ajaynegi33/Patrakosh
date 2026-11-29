@@ -53,6 +53,23 @@ select {
   font-size: 16px;
 }
 
+/* Validate only after user interaction (modern-web-guidance: validate-input-after-interaction) */
+:is(input, textarea, select):user-invalid {
+  border-color: #dc2626;
+  background-color: #fef2f2;
+}
+
+.field-error-msg {
+  display: none;
+  color: #dc2626;
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+:is(input, textarea, select):user-invalid + .field-error-msg {
+  display: block;
+}
+
 /* Eliminate 300ms tap delay and long-press label selection on controls only */
 button,
 a,

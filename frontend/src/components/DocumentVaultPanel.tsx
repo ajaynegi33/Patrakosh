@@ -1,0 +1,353 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Download,
+  ExternalLink,
+  FileText,
+  Image as ImageIcon,
+  Loader2,
+  ShieldAlert,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useAuth } from "@/lib/authSession";
+import { formatCompactBytes, prepareDocumentForUpload } from "@/lib/documentCompression";
+import { formatIndianDate } from "@/lib/indianFormat";
+import {
+  confirmDocumentUpload,
+  deleteDocument,
+  getDocumentDownloadUrl,
+  listDocuments,
+  presignDocumentUpload,
+  putBlobDirectToR2,
+  type DocumentType,
+  type VaultDocument,
+} from "@/lib/patrakoshApi";
+
+const DOCUMENT_TYPE_OPTIONS: ReadonlyArray<{ value: DocumentType; label: string }> = [
+  { value: "RC_FRONT", label: "RC Front" },
+  { value: "RC_BACK", label: "RC Back" },
+  { value: "PREVIOUS_POLICY", label: "Previous Policy PDF" },
+  { value: "NEW_POLICY", label: "New Policy PDF" },
+  { value: "PAN", label: "PAN Card" },
+  { value: "MASKED_AADHAAR", label: "Masked Aadhaar (Last 4 only)" },
+  { value: "DRIVING_LICENSE", label: "Driving License" },
+  { value: "INSPECTION_PHOTO", label: "Break-in Inspection Photo" },
+  { value: "PERMIT", label: "Commercial Permit" },
+  { value: "FITNESS", label: "Fitness Certificate" },
+  { value: "OTHER", label: "Other Document" },
+];
+
+interface DocumentVaultPanelProps {
+  clientId?: string;
+  vehicleId?: string;
+  policyId?: string;
+  title?: string;
+}
+
+export function DocumentVaultPanel({
+  clientId,
+  vehicleId,
+  policyId,
+  title = "Private R2 Document Vault",
+}: DocumentVaultPanelProps) {
+  const { user } = useAuth();
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [documents, setDocuments] = useState<VaultDocument[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [documentType, setDocumentType] = useState<DocumentType>("RC_FRONT");
+  const [aadhaarLastFour, setAadhaarLastFour] = useState("");
+  const [aadhaarMaskedConfirmed, setAadhaarMaskedConfirmed] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+
+  const loadDocs = useCallback(async () => {
+    if (!clientId && !vehicleId && !policyId) return;
+    setIsLoading(true);
+    try {
+      const res = await listDocuments({ clientId, vehicleId, policyId });
+      setDocuments(res.documents);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load documents");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [clientId, policyId, vehicleId]);
+
+  useEffect(() => {
+    void loadDocs();
+  }, [loadDocs]);
+
+  const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    if (documentType === "MASKED_AADHAAR") {
+      if (!aadhaarMaskedConfirmed) {
+        toast.error("Confirm that the first 8 Aadhaar digits are masked before uploading.");
+        event.target.value = "";
+        return;
+      }
+      if (aadhaarLastFour.trim() !== "" && !/^[0-9]{4}$/.test(aadhaarLastFour.trim())) {
+        toast.error("Enter only the last 4 digits of Aadhaar (UIDAI rule).");
+        event.target.value = "";
+        return;
+      }
+    }
+
+    setIsUploading(true);
+    const toastId = toast.loading("Compressing & preparing document…");
+
+    try {
+      const prepared = await prepareDocumentForUpload(file);
+
+      toast.loading(
+        `Uploading ${formatCompactBytes(prepared.compressedSizeBytes)} to private vault…`,
+        { id: toastId },
+      );
+
+      const presign = await presignDocumentUpload({
+        clientId,
+        vehicleId,
+        policyId,
+        documentType,
+        originalFileName: prepared.originalFileName,
+        mimeType: prepared.mimeType,
+        compressedSizeBytes: prepared.compressedSizeBytes,
+        sha256Hash: prepared.sha256Hash,
+        aadhaarLastFourDigits:
+          documentType === "MASKED_AADHAAR" && aadhaarLastFour.trim()
+            ? aadhaarLastFour.trim()
+            : undefined,
+        aadhaarMaskedConfirmed: documentType === "MASKED_AADHAAR" ? aadhaarMaskedConfirmed : false,
+      });
+
+      if (presign.status === "already_exists") {
+        toast.info("This exact file is already saved in this slot.", { id: toastId });
+        return;
+      }
+
+      await putBlobDirectToR2(presign.uploadUrl, prepared.blob, presign.requiredHeaders);
+      const confirmed = await confirmDocumentUpload(presign.uploadToken);
+
+      setDocuments((prev) => [confirmed.document, ...prev]);
+      const savingsNote =
+        prepared.originalSizeBytes > prepared.compressedSizeBytes
+          ? `Compressed ${formatCompactBytes(prepared.originalSizeBytes)} → ${formatCompactBytes(prepared.compressedSizeBytes)}`
+          : `${formatCompactBytes(prepared.compressedSizeBytes)} saved`;
+
+      toast.success("Document saved to private R2 vault", {
+        id: toastId,
+        description: savingsNote,
+      });
+      setAadhaarLastFour("");
+      setAadhaarMaskedConfirmed(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Upload failed", { id: toastId });
+    } finally {
+      setIsUploading(false);
+      event.target.value = "";
+    }
+  };
+
+  const handleOpenDocument = async (doc: VaultDocument, disposition: "inline" | "attachment") => {
+    try {
+      const res = await getDocumentDownloadUrl(doc.id, disposition);
+      window.open(res.url, "_blank", "noopener,noreferrer");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to open document");
+    }
+  };
+
+  const handleDelete = async (doc: VaultDocument) => {
+    try {
+      await deleteDocument(doc.id);
+      setDocuments((prev) => prev.filter((item) => item.id !== doc.id));
+      toast.success(`Deleted ${doc.originalFileName}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to delete document");
+    }
+  };
+
+  return (
+    <section className="rounded-xl border border-[var(--border-subtle)] bg-white p-3.5 sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+        <div>
+          <h2 className="heading-tight text-sm font-bold text-[var(--text-primary)]">{title}</h2>
+          <p className="text-xs text-[var(--text-secondary)]">
+            Photos auto-compress to WebP (~150 KB) before upload · 5-min private preview links
+          </p>
+        </div>
+      </div>
+
+      {/* Upload control row */}
+      <div className="mt-3 space-y-2.5 rounded-xl bg-[var(--surface-canvas)] p-3">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+          <div className="min-w-0 flex-1">
+            <label
+              htmlFor="vault-doc-type"
+              className="block text-xs font-semibold text-[var(--text-secondary)]"
+            >
+              Document Slot
+            </label>
+            <select
+              id="vault-doc-type"
+              value={documentType}
+              onChange={(e) => setDocumentType(e.target.value as DocumentType)}
+              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-[var(--text-primary)]"
+            >
+              {DOCUMENT_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*,application/pdf"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+          <button
+            type="button"
+            disabled={isUploading}
+            onClick={() => fileInputRef.current?.click()}
+            className="pressable inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white disabled:opacity-60"
+          >
+            {isUploading ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <Upload className="h-4 w-4 text-amber-300" />
+            )}
+            Upload Image / PDF
+          </button>
+        </div>
+
+        {/* UIDAI Masked Aadhaar compliance block */}
+        {documentType === "MASKED_AADHAAR" ? (
+          <div className="rounded-lg border border-amber-200 bg-[#fffbeb] p-3 text-xs text-amber-950">
+            <p className="flex items-center gap-1.5 font-semibold">
+              <ShieldAlert className="h-4 w-4 shrink-0 text-[#d97706]" />
+              UIDAI &amp; DPDP Act Compliance
+            </p>
+            <p className="mt-1 text-[11px] leading-relaxed text-amber-900">
+              Never upload an unmasked 12-digit Aadhaar. Use Masked Aadhaar from myAadhaar or hide
+              the first 8 digits before uploading.
+            </p>
+            <div className="mt-2.5 flex flex-col gap-2 sm:flex-row sm:items-center">
+              <label className="flex cursor-pointer items-center gap-2 font-medium">
+                <input
+                  type="checkbox"
+                  checked={aadhaarMaskedConfirmed}
+                  onChange={(e) => setAadhaarMaskedConfirmed(e.target.checked)}
+                  className="h-4 w-4 rounded border-amber-400"
+                />
+                I confirm first 8 Aadhaar digits are masked
+              </label>
+              <input
+                type="text"
+                inputMode="numeric"
+                maxLength={4}
+                pattern="[0-9]{4}"
+                value={aadhaarLastFour}
+                onChange={(e) => setAadhaarLastFour(e.target.value.replace(/[^0-9]/g, "").slice(0, 4))}
+                placeholder="Last 4 digits (optional)"
+                aria-label="Aadhaar last 4 digits"
+                className="tabular-figures min-h-10 w-full rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-xs text-slate-900 sm:w-44"
+              />
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Stored documents list */}
+      <div className="mt-3">
+        {isLoading ? (
+          <p className="py-4 text-center text-xs text-slate-500">Loading documents…</p>
+        ) : documents.length === 0 ? (
+          <p className="py-5 text-center text-xs text-slate-500">
+            No documents uploaded yet. Add RC, PAN, Previous Policy PDF, or Masked Aadhaar above.
+          </p>
+        ) : (
+          <ul className="divide-y divide-[var(--border-subtle)]">
+            {documents.map((doc) => {
+              const isPDF = doc.mimeType === "application/pdf";
+              return (
+                <li key={doc.id} className="flex items-center justify-between gap-2 py-2.5">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[var(--brand-primary)]">
+                      {isPDF ? (
+                        <FileText className="h-4 w-4" strokeWidth={1.75} />
+                      ) : (
+                        <ImageIcon className="h-4 w-4" strokeWidth={1.75} />
+                      )}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
+                          {doc.documentType.replace(/_/g, " ")}
+                        </span>
+                        {doc.aadhaarLastFourDigits ? (
+                          <span className="tabular-figures shrink-0 font-mono text-[11px] text-slate-500">
+                            XXXX-{doc.aadhaarLastFourDigits}
+                          </span>
+                        ) : null}
+                      </div>
+                      <p
+                        className="mt-0.5 truncate text-xs font-semibold text-[var(--text-primary)]"
+                        title={doc.originalFileName}
+                      >
+                        {doc.originalFileName}
+                      </p>
+                      <p className="tabular-figures text-[11px] text-slate-500">
+                        {formatCompactBytes(doc.compressedSizeBytes)} ·{" "}
+                        {formatIndianDate(doc.createdAt.slice(0, 10))}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenDocument(doc, "inline")}
+                      aria-label={`Preview ${doc.originalFileName}`}
+                      title="Preview (5-min link)"
+                      className="pressable flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-white text-slate-700"
+                    >
+                      <ExternalLink className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenDocument(doc, "attachment")}
+                      aria-label={`Download ${doc.originalFileName}`}
+                      title="Download"
+                      className="pressable flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-white text-slate-700"
+                    >
+                      <Download className="h-4 w-4" />
+                    </button>
+                    {user?.role === "OWNER" ? (
+                      <button
+                        type="button"
+                        onClick={() => void handleDelete(doc)}
+                        aria-label={`Delete ${doc.originalFileName}`}
+                        title="Delete (Owner only)"
+                        className="pressable flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-red-200 bg-[#fef2f2] text-[#dc2626]"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+    </section>
+  );
+}

@@ -8,7 +8,7 @@ interface EmptyRenewalsStateProps {
 
 export function EmptyRenewalsState({
   title = "All renewals caught up",
-  description = "No motor policies match this expiry window right now. You are completely on top of upcoming renewals.",
+  description = "No motor policies match this filter window right now.",
   action,
 }: EmptyRenewalsStateProps) {
   return (

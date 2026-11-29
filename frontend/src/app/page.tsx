@@ -1,87 +1,619 @@
-import { CarFront, FileCheck2, ShieldCheck } from "lucide-react";
-import { BackendStatusBadge } from "@/components/BackendStatusBadge";
+"use client";
 
-const STAGE_ONE_MODULES = [
-  {
-    title: "Vehicle-First Policy Ledger",
-    description: "Tracks 2W, Private Car, GCV, PCV & Misc-D with split OD/TP dates and IRDAI NCB slabs.",
-    icon: CarFront,
-  },
-  {
-    title: "UIDAI-Safe R2 Document Vault",
-    description: "Stores compressed WebP RC, PAN, previous policy PDFs, and last-4-digit masked Aadhaar.",
-    icon: FileCheck2,
-  },
-  {
-    title: "Strong Argon2id & Bearer Auth",
-    description: "RFC 9106 password hashing with revocable cross-origin sessions across free domains.",
-    icon: ShieldCheck,
-  },
+import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowRight,
+  Check,
+  ChevronRight,
+  ExternalLink,
+  Loader2,
+  MessageCircle,
+  Phone,
+  Plus,
+  RefreshCw,
+} from "lucide-react";
+import { toast } from "sonner";
+import { AppShell } from "@/components/AppShell";
+import { EmptyRenewalsState } from "@/components/EmptyRenewalsState";
+import { QuickRenewDialog } from "@/components/QuickRenewDialog";
+import {
+  buildWhatsAppReminderText,
+  buildWhatsAppRenewalURL,
+  formatCategoryLabel,
+  formatIndianDate,
+  formatINR,
+  formatPolicyTypeLabel,
+  formatVehiclePlate,
+  pluralize,
+  type WhatsAppLanguage,
+} from "@/lib/indianFormat";
+import {
+  getDashboardSummary,
+  listRenewals,
+  updatePolicyFollowup,
+  type DashboardSummary,
+  type PolicyRecord,
+  type RenewalQueueItem,
+  type RenewalStatus,
+  type VehicleCategory,
+} from "@/lib/patrakoshApi";
+
+function getUrgencyBadge(item: RenewalQueueItem): { label: string; className: string } {
+  if (item.urgencyBucket === "LAPSED_NCB_LOST") {
+    return {
+      label: `Lapsed ${Math.abs(item.daysRemaining)}d · NCB Lost`,
+      className: "bg-rose-100 text-rose-900",
+    };
+  }
+  if (item.urgencyBucket === "LAPSED_BREAK_IN") {
+    return {
+      label: `Break-in ${Math.abs(item.daysRemaining)}d`,
+      className: "bg-[#fef2f2] text-[#dc2626] ring-1 ring-inset ring-red-200",
+    };
+  }
+  if (item.urgencyBucket === "URGENT_7D") {
+    return {
+      label:
+        item.daysRemaining === 0
+          ? "Expires today"
+          : `${pluralize(item.daysRemaining, "day", "days")} left`,
+      className: "bg-[#fef2f2] text-[#dc2626]",
+    };
+  }
+  if (item.urgencyBucket === "UPCOMING_30D") {
+    return {
+      label: `${pluralize(item.daysRemaining, "day", "days")} left`,
+      className: "bg-[#fffbeb] text-[#b45309]",
+    };
+  }
+  return {
+    label: `${pluralize(item.daysRemaining, "day", "days")} left`,
+    className: "bg-[#ecfdf5] text-[#059669]",
+  };
+}
+
+const EXPIRY_TABS = [
+  { key: "all", label: "All Due" },
+  { key: "7d", label: "≤7 Days" },
+  { key: "30d", label: "30 Days" },
+  { key: "break_in", label: "Break-in" },
+  { key: "followup_today", label: "Due Today" },
 ] as const;
 
-export default function HomePage() {
+const CATEGORY_FILTERS: ReadonlyArray<{ key: "" | VehicleCategory; label: string }> = [
+  { key: "", label: "All Vehicles" },
+  { key: "2W", label: "2W" },
+  { key: "4W_PRIVATE", label: "Private Car" },
+  { key: "GCV", label: "GCV" },
+  { key: "PCV", label: "PCV" },
+  { key: "MISC_D", label: "Misc-D" },
+];
+
+export default function RenewalsDashboardPage() {
   return (
-    <div className="min-h-[100dvh] bg-[var(--surface-canvas)]">
-      <header
-        className="sticky top-0 z-10 border-b border-[var(--border-subtle)] bg-white/85 backdrop-blur-md"
-        style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}
+    <AppShell>
+      <SplitDeskRenewalsWorkspace />
+    </AppShell>
+  );
+}
+
+function SplitDeskRenewalsWorkspace() {
+  const [summary, setSummary] = useState<DashboardSummary | null>(null);
+  const [items, setItems] = useState<RenewalQueueItem[]>([]);
+  const [totalCount, setTotalCount] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+
+  const [activeWindow, setActiveWindow] = useState<string>("all");
+  const [activeCategory, setActiveCategory] = useState<"" | VehicleCategory>("");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [waLanguage, setWaLanguage] = useState<WhatsAppLanguage>("hinglish");
+  const [noteDraftById, setNoteDraftById] = useState<Record<string, string>>({});
+  const [dialogPolicy, setDialogPolicy] = useState<RenewalQueueItem | null>(null);
+
+  const loadWorkspace = useCallback(async () => {
+    setIsLoading(true);
+    try {
+      const [dash, queue] = await Promise.all([
+        getDashboardSummary(),
+        listRenewals({
+          window: activeWindow,
+          category: activeCategory || undefined,
+          limit: 25,
+          offset: 0,
+        }),
+      ]);
+      setSummary(dash);
+      setItems(queue.items);
+      setTotalCount(queue.totalCount);
+      setHasMore(queue.hasMore);
+      setSelectedId((prev) =>
+        prev && queue.items.some((i) => i.id === prev) ? prev : (queue.items[0]?.id ?? null),
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load renewals dashboard");
+    } finally {
+      setIsLoading(false);
+    }
+  }, [activeCategory, activeWindow]);
+
+  useEffect(() => {
+    void loadWorkspace();
+  }, [loadWorkspace]);
+
+  const handleLoadMore = async () => {
+    if (isLoadingMore || !hasMore) return;
+    setIsLoadingMore(true);
+    try {
+      const next = await listRenewals({
+        window: activeWindow,
+        category: activeCategory || undefined,
+        limit: 25,
+        offset: items.length,
+      });
+      setItems((prev) => [...prev, ...next.items]);
+      setTotalCount(next.totalCount);
+      setHasMore(next.hasMore);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to load more renewals");
+    } finally {
+      setIsLoadingMore(false);
+    }
+  };
+
+  const applyPolicyPatch = (updated: PolicyRecord) => {
+    setItems((prev) =>
+      prev.map((row) => (row.id === updated.id ? { ...row, ...updated } : row)),
+    );
+  };
+
+  const handleQuickStatusChange = async (policyId: string, nextStatus: RenewalStatus) => {
+    try {
+      const res = await updatePolicyFollowup(policyId, { renewalStatus: nextStatus });
+      applyPolicyPatch(res.policy);
+      toast.success(`Updated status to ${nextStatus.replace("_", " ")}`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to update status");
+    }
+  };
+
+  const handleWhatsAppSent = (policy: RenewalQueueItem) => {
+    void updatePolicyFollowup(policy.id, { markWhatsappReminded: true })
+      .then((res) => {
+        applyPolicyPatch(res.policy);
+        toast.success(`WhatsApp opened for ${policy.clientFullName}`, {
+          description: "Stamped reminder sent today",
+        });
+      })
+      .catch(() => {});
+  };
+
+  const handleSaveNote = async (policyId: string, note: string) => {
+    try {
+      const res = await updatePolicyFollowup(policyId, { followupNotes: note });
+      applyPolicyPatch(res.policy);
+      toast.success("Follow-up note saved");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to save note");
+    }
+  };
+
+  const handleRenewed = (oldPolicyId: string) => {
+    setItems((prev) => prev.filter((row) => row.id !== oldPolicyId));
+    setTotalCount((c) => Math.max(0, c - 1));
+    void getDashboardSummary().then(setSummary).catch(() => {});
+  };
+
+  const selectedItem = items.find((item) => item.id === selectedId) ?? items[0] ?? null;
+  const activeNoteValue = selectedItem
+    ? (noteDraftById[selectedItem.id] ?? selectedItem.followupNotes)
+    : "";
+
+  return (
+    <div className="space-y-3">
+      {/* Slim Morning KPI Bar (Promoted Split Desk design) */}
+      <section
+        aria-label="Morning KPI summary"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-white px-3 py-2.5 sm:px-4"
       >
-        <div className="patrakosh-container flex h-14 items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span
-              className="flex h-8 w-8 items-center justify-center rounded-lg bg-[var(--brand-primary)] text-white"
-              aria-hidden="true"
-            >
-              <ShieldCheck className="h-4 w-4 text-amber-400" strokeWidth={1.75} />
-            </span>
-            <span className="heading-tight text-base font-semibold text-[var(--brand-primary)]">
-              Patrakosh
-            </span>
+        <div className="flex flex-wrap items-center gap-3 sm:gap-5">
+          <div>
+            <span className="text-[11px] font-medium text-[var(--text-secondary)]">Urgent ≤7d</span>
+            <p className="tabular-figures text-base font-bold text-[#dc2626]">
+              {summary ? new Intl.NumberFormat("en-IN").format(summary.expiringIn7DaysCount) : "—"}
+            </p>
           </div>
-          <BackendStatusBadge />
+          <div className="h-7 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+          <div>
+            <span className="text-[11px] font-medium text-[var(--text-secondary)]">Break-in</span>
+            <p className="tabular-figures text-base font-bold text-[#b45309]">
+              {summary ? new Intl.NumberFormat("en-IN").format(summary.lapsedBreakInCount) : "—"}
+            </p>
+          </div>
+          <div className="h-7 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
+          <div>
+            <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+              Month Pipeline
+            </span>
+            <p className="tabular-figures text-base font-bold text-[var(--brand-primary)]">
+              {summary ? formatINR(summary.currentMonthRenewalPipelineInr) : "—"}
+            </p>
+          </div>
+          <div className="hidden h-7 w-px bg-[var(--border-subtle)] sm:block" aria-hidden="true" />
+          <div className="hidden sm:block">
+            <span className="text-[11px] font-medium text-[var(--text-secondary)]">
+              Active Book
+            </span>
+            <p className="tabular-figures text-base font-bold text-[var(--text-primary)]">
+              {summary
+                ? `${new Intl.NumberFormat("en-IN").format(summary.activePolicies)} · ${pluralize(summary.totalClients, "client", "clients")}`
+                : "—"}
+            </p>
+          </div>
         </div>
-      </header>
 
-      <main
-        className="patrakosh-container py-5 sm:py-8"
-        style={{ paddingBottom: "calc(1.5rem + env(safe-area-inset-bottom, 0px))" }}
-      >
-        <section className="rounded-xl border border-[var(--border-subtle)] bg-white p-4 sm:p-6">
-          <p className="text-xs font-semibold uppercase tracking-wider text-[var(--brand-accent)]">
-            Stage 1 · Motor Insurance Foundation
-          </p>
-          <h1 className="heading-tight mt-1.5 text-xl font-bold text-[var(--text-primary)] sm:text-2xl">
-            Step 1 Workspace Ready
-          </h1>
-          <p className="prose-cap mt-2 text-sm text-[var(--text-secondary)]">
-            Bounded mobile-native shell (320px–1400px) with tight mobile padding, React Compiler,
-            and clean cross-origin Go API wiring. Live dashboard &amp; renewal queue variants arrive
-            in Step 5.
-          </p>
+        <Link
+          href="/policies/new"
+          className="pressable inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-3 text-xs font-semibold text-white"
+        >
+          <Plus className="h-4 w-4 text-amber-300" />
+          Add Policy
+        </Link>
+      </section>
 
-          <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {STAGE_ONE_MODULES.map((moduleItem) => {
-              const IconComponent = moduleItem.icon;
-              return (
-                <article
-                  key={moduleItem.title}
-                  className="hover-card rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3.5 transition-colors duration-150"
-                >
-                  <div className="flex items-center gap-2 text-[var(--brand-primary)]">
-                    <IconComponent className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-                    <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-                      {moduleItem.title}
-                    </h2>
+      {/* Filter Rails (0ms tab switch) */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Expiry windows">
+          {EXPIRY_TABS.map((tab) => {
+            const active = activeWindow === tab.key;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveWindow(tab.key)}
+                className={`pressable min-h-10 rounded-lg border px-2.5 text-xs font-semibold ${
+                  active
+                    ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
+                    : "border-[var(--border-subtle)] bg-white text-[var(--text-secondary)]"
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <select
+            aria-label="Filter by vehicle category"
+            value={activeCategory}
+            onChange={(e) => setActiveCategory(e.target.value as "" | VehicleCategory)}
+            className="min-h-10 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-[var(--text-primary)]"
+          >
+            {CATEGORY_FILTERS.map((cat) => (
+              <option key={cat.key || "all"} value={cat.key}>
+                {cat.label}
+              </option>
+            ))}
+          </select>
+          <span className="tabular-figures text-xs font-medium text-[var(--text-secondary)]">
+            {pluralize(totalCount, "policy", "policies")}
+          </span>
+        </div>
+      </div>
+
+      {/* Main Split Desk Area */}
+      {isLoading ? (
+        <div className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white py-16 text-xs text-slate-500">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Loading renewals queue…
+        </div>
+      ) : items.length === 0 ? (
+        <EmptyRenewalsState
+          action={
+            <Link
+              href="/policies/new"
+              className="pressable inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white"
+            >
+              <Plus className="h-4 w-4 text-amber-300" />
+              Add First Motor Policy
+            </Link>
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(360px,430px)] lg:items-start">
+          {/* Left Queue Rail */}
+          <div className="space-y-2.5">
+            <div
+              role="list"
+              aria-label="Renewal queue"
+              className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-white"
+            >
+              {items.map((item) => {
+                const urgency = getUrgencyBadge(item);
+                const isSelected = selectedItem?.id === item.id;
+
+                return (
+                  <div
+                    key={item.id}
+                    role="listitem"
+                    className={`flex items-start justify-between gap-2.5 p-3 ${
+                      isSelected ? "bg-blue-50/70 ring-1 ring-inset ring-blue-200" : "bg-white"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedId(item.id);
+                        if (typeof window !== "undefined" && window.innerWidth < 1024) {
+                          setDialogPolicy(item);
+                        }
+                      }}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="shrink-0 rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-xs font-bold text-[var(--brand-primary)]">
+                          {formatVehiclePlate(item.vehicleRegistrationNumber)}
+                        </span>
+                        <span
+                          className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${urgency.className}`}
+                        >
+                          {urgency.label}
+                        </span>
+                        <span className="tabular-figures shrink-0 whitespace-nowrap text-[11px] font-medium text-slate-500">
+                          {formatIndianDate(item.policyExpiryDate)}
+                        </span>
+                      </div>
+                      <p className="mt-1 break-words text-sm font-semibold text-[var(--text-primary)]">
+                        {item.clientFullName}
+                      </p>
+                      <p className="mt-0.5 truncate text-xs text-[var(--text-secondary)]">
+                        {item.makeAndModel} · {item.insurerName}
+                      </p>
+                    </button>
+
+                    <div className="flex shrink-0 flex-col items-end gap-1.5">
+                      <span className="tabular-figures whitespace-nowrap text-sm font-bold text-[var(--text-primary)]">
+                        {formatINR(item.grossPremiumInr)}
+                      </span>
+                      <div className="flex items-center gap-1 lg:hidden">
+                        <a
+                          href={buildWhatsAppRenewalURL({
+                            mobileNumber: item.clientMobileNumber,
+                            whatsappNumber: item.clientWhatsappNumber,
+                            clientFullName: item.clientFullName,
+                            registrationNumber: item.vehicleRegistrationNumber,
+                            makeAndModel: item.makeAndModel,
+                            policyExpiryDate: item.policyExpiryDate,
+                            insurerName: item.insurerName,
+                          })}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => handleWhatsAppSent(item)}
+                          aria-label={`WhatsApp ${item.clientFullName}`}
+                          className="pressable flex min-h-11 min-w-11 items-center justify-center rounded-lg bg-[#16a34a] text-white"
+                        >
+                          <MessageCircle className="h-4 w-4" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => setDialogPolicy(item)}
+                          aria-label={`Open ${item.vehicleRegistrationNumber}`}
+                          className="pressable flex min-h-11 min-w-11 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-white text-slate-600"
+                        >
+                          <ChevronRight className="h-4 w-4" />
+                        </button>
+                      </div>
+                      <span className="hidden text-[11px] font-medium text-slate-500 lg:inline">
+                        {item.renewalStatus.replace("_", " ")}
+                      </span>
+                    </div>
                   </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-secondary)]">
-                    {moduleItem.description}
-                  </p>
-                </article>
-              );
-            })}
+                );
+              })}
+            </div>
+
+            {hasMore ? (
+              <button
+                type="button"
+                disabled={isLoadingMore}
+                onClick={() => void handleLoadMore()}
+                className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white text-xs font-semibold text-[var(--brand-primary)]"
+              >
+                {isLoadingMore ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                Load more renewals
+              </button>
+            ) : null}
           </div>
-        </section>
-      </main>
+
+          {/* Right Sticky Inspector Pane (Desktop >=1024px) */}
+          {selectedItem ? (
+            <aside
+              aria-label="Selected policy inspector"
+              className="hidden rounded-xl border border-[var(--border-subtle)] bg-white p-4 lg:sticky lg:top-16 lg:block"
+            >
+              <div className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded border border-slate-300 bg-slate-50 px-2 py-0.5 font-mono text-xs font-bold text-[var(--brand-primary)]">
+                      {formatVehiclePlate(selectedItem.vehicleRegistrationNumber)}
+                    </span>
+                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                      {formatCategoryLabel(selectedItem.vehicleCategory)}
+                    </span>
+                  </div>
+                  <h2 className="heading-tight mt-1.5 break-words text-base font-bold text-[var(--text-primary)]">
+                    {selectedItem.clientFullName}
+                  </h2>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+                    <span className="tabular-figures inline-flex items-center gap-1">
+                      <Phone className="h-3.5 w-3.5 text-slate-400" />
+                      +91 {selectedItem.clientMobileNumber}
+                    </span>
+                    <Link
+                      href={`/clients/view?id=${encodeURIComponent(selectedItem.clientId)}`}
+                      className="inline-flex items-center gap-0.5 font-semibold text-[var(--brand-interactive)] underline"
+                    >
+                      Client 360 &amp; Docs
+                      <ExternalLink className="h-3 w-3" />
+                    </Link>
+                  </div>
+                </div>
+                <select
+                  aria-label="Renewal status"
+                  value={selectedItem.renewalStatus}
+                  onChange={(e) =>
+                    void handleQuickStatusChange(selectedItem.id, e.target.value as RenewalStatus)
+                  }
+                  className="min-h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-[var(--text-primary)]"
+                >
+                  <option value="ACTIVE">Active</option>
+                  <option value="PENDING">Pending</option>
+                  <option value="CONTACTED">Contacted</option>
+                  <option value="QUOTE_SENT">Quote Sent</option>
+                  <option value="LOST">Lost</option>
+                </select>
+              </div>
+
+              <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                <div className="rounded-lg bg-[var(--surface-canvas)] p-2.5">
+                  <dt className="text-[11px] text-[var(--text-secondary)]">Expiry Date</dt>
+                  <dd className="tabular-figures mt-0.5 font-semibold text-[var(--text-primary)]">
+                    {formatIndianDate(selectedItem.policyExpiryDate)}
+                  </dd>
+                  {selectedItem.thirdPartyExpiryDate ? (
+                    <dd className="tabular-figures text-[11px] text-slate-500">
+                      TP: {formatIndianDate(selectedItem.thirdPartyExpiryDate)}
+                    </dd>
+                  ) : null}
+                </div>
+                <div className="rounded-lg bg-[var(--surface-canvas)] p-2.5">
+                  <dt className="text-[11px] text-[var(--text-secondary)]">NCB Progression</dt>
+                  <dd className="tabular-figures mt-0.5 flex items-center gap-1 font-semibold text-[var(--brand-primary)]">
+                    {selectedItem.noClaimBonusPercent}%
+                    <ArrowRight className="h-3 w-3 text-slate-400" />
+                    <span className="text-[#059669]">{selectedItem.suggestedNextNcbPercent}%</span>
+                  </dd>
+                  <dd className="text-[11px] text-slate-500">
+                    {formatPolicyTypeLabel(selectedItem.policyType)}
+                  </dd>
+                </div>
+              </dl>
+
+              {selectedItem.policyNumber ? (
+                <p className="mt-2.5 rounded-lg border border-[var(--border-subtle)] px-2.5 py-1.5 font-mono text-[11px] text-slate-600 [overflow-wrap:anywhere]">
+                  Policy: {selectedItem.policyNumber}
+                </p>
+              ) : null}
+
+              {/* Free ₹0 WhatsApp Reminder Switcher */}
+              <div className="mt-3 rounded-xl border border-emerald-200 bg-[#ecfdf5]/60 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-emerald-900">WhatsApp (₹0)</span>
+                  <div className="inline-flex rounded-lg border border-emerald-200 bg-white p-0.5 text-[11px]">
+                    {(["hinglish", "english", "hindi"] as const).map((lang) => (
+                      <button
+                        key={lang}
+                        type="button"
+                        onClick={() => setWaLanguage(lang)}
+                        className={`rounded-md px-2 py-0.5 font-medium capitalize ${
+                          waLanguage === lang
+                            ? "bg-[var(--brand-primary)] text-white"
+                            : "text-slate-600"
+                        }`}
+                      >
+                        {lang}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-emerald-950">
+                  {buildWhatsAppReminderText({
+                    mobileNumber: selectedItem.clientMobileNumber,
+                    whatsappNumber: selectedItem.clientWhatsappNumber,
+                    clientFullName: selectedItem.clientFullName,
+                    registrationNumber: selectedItem.vehicleRegistrationNumber,
+                    makeAndModel: selectedItem.makeAndModel,
+                    policyExpiryDate: selectedItem.policyExpiryDate,
+                    insurerName: selectedItem.insurerName,
+                    language: waLanguage,
+                  })}
+                </p>
+                <a
+                  href={buildWhatsAppRenewalURL({
+                    mobileNumber: selectedItem.clientMobileNumber,
+                    whatsappNumber: selectedItem.clientWhatsappNumber,
+                    clientFullName: selectedItem.clientFullName,
+                    registrationNumber: selectedItem.vehicleRegistrationNumber,
+                    makeAndModel: selectedItem.makeAndModel,
+                    policyExpiryDate: selectedItem.policyExpiryDate,
+                    insurerName: selectedItem.insurerName,
+                    language: waLanguage,
+                  })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => handleWhatsAppSent(selectedItem)}
+                  className="pressable mt-2.5 inline-flex min-h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-[#16a34a] px-3 text-xs font-semibold text-white"
+                >
+                  <MessageCircle className="h-4 w-4 shrink-0" />
+                  Send WhatsApp Reminder
+                </a>
+              </div>
+
+              {/* Inline Follow-up Notes */}
+              <div className="mt-3">
+                <label
+                  htmlFor="desk-followup-note"
+                  className="block text-xs font-semibold text-[var(--text-secondary)]"
+                >
+                  Call / Follow-up Note
+                </label>
+                <textarea
+                  id="desk-followup-note"
+                  rows={2}
+                  maxLength={1000}
+                  value={activeNoteValue}
+                  onChange={(e) =>
+                    setNoteDraftById((prev) => ({ ...prev, [selectedItem.id]: e.target.value }))
+                  }
+                  placeholder="Add call summary or quote commitment…"
+                  className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-[var(--text-primary)]"
+                />
+                <div className="mt-2 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => void handleSaveNote(selectedItem.id, activeNoteValue)}
+                    className="pressable inline-flex min-h-9 items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    Save Note
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setDialogPolicy(selectedItem)}
+                className="pressable mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white"
+              >
+                <RefreshCw className="h-4 w-4 text-amber-300" />
+                1-Click Renew ({formatINR(selectedItem.grossPremiumInr)})
+              </button>
+            </aside>
+          ) : null}
+        </div>
+      )}
+
+      <QuickRenewDialog
+        policy={dialogPolicy}
+        onClose={() => setDialogPolicy(null)}
+        onRenewed={handleRenewed}
+        onFollowupUpdated={applyPolicyPatch}
+      />
     </div>
   );
 }

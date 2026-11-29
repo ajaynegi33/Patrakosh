@@ -2,6 +2,8 @@ const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080"
 ).replace(/\/+$/, "");
 
+const SESSION_STORAGE_KEY = "patrakosh_session_v1";
+
 export interface HealthStatusResponse {
   status: "ok" | "degraded";
   service?: string;
@@ -18,8 +20,26 @@ export class ApiRequestError extends Error {
   }
 }
 
+export function readStoredBearerToken(): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { accessToken?: string; expiresAt?: string };
+    if (!parsed.accessToken) return null;
+    if (parsed.expiresAt && new Date(parsed.expiresAt).getTime() <= Date.now()) {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      return null;
+    }
+    return parsed.accessToken;
+  } catch {
+    return null;
+  }
+}
+
 interface ApiRequestOptions extends Omit<RequestInit, "headers"> {
-  bearerToken?: string;
+  bearerToken?: string | null;
+  skipAuth?: boolean;
   headers?: Record<string, string>;
 }
 
@@ -30,7 +50,7 @@ export async function apiRequest<TResponse>(
   path: string,
   options: ApiRequestOptions = {},
 ): Promise<TResponse> {
-  const { bearerToken, headers, ...rest } = options;
+  const { bearerToken, skipAuth = false, headers, ...rest } = options;
   const requestHeaders: Record<string, string> = {
     Accept: "application/json",
     ...headers,
@@ -40,8 +60,11 @@ export async function apiRequest<TResponse>(
     requestHeaders["Content-Type"] = "application/json";
   }
 
-  if (bearerToken) {
-    requestHeaders.Authorization = `Bearer ${bearerToken}`;
+  if (!skipAuth) {
+    const token = bearerToken ?? readStoredBearerToken();
+    if (token) {
+      requestHeaders.Authorization = `Bearer ${token}`;
+    }
   }
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
@@ -50,15 +73,14 @@ export async function apiRequest<TResponse>(
   });
 
   if (!response.ok) {
-    const fallbackMessage = `Request failed with status ${response.status}`;
-    let errorMessage = fallbackMessage;
+    let errorMessage = `Request failed with status ${response.status}`;
     try {
       const errorPayload = (await response.json()) as { error?: string };
       if (errorPayload.error) {
         errorMessage = errorPayload.error;
       }
     } catch {
-      // Non-JSON error body; keep fallback status message.
+      // Non-JSON error body; keep status message.
     }
     throw new ApiRequestError(errorMessage, response.status);
   }
@@ -74,6 +96,9 @@ export function fetchBackendHealth(signal?: AbortSignal): Promise<HealthStatusRe
   return apiRequest<HealthStatusResponse>("/healthz", {
     method: "GET",
     cache: "no-store",
+    skipAuth: true,
     signal,
   });
 }
+
+export { SESSION_STORAGE_KEY };
