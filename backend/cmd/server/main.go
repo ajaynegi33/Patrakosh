@@ -86,6 +86,9 @@ func main() {
 	motorHandler := httpapi.NewMotorHandler(motorStore, authStore, authStore, logger)
 	motorHandler.RegisterRoutes(mux)
 
+	importExportHandler := httpapi.NewImportExportHandler(motorStore, authStore, authStore, logger)
+	importExportHandler.RegisterRoutes(mux)
+
 	var r2Client storage.ObjectStorage
 	var uploadTokenSigner *storage.UploadTokenSigner
 	if cfg.R2.IsConfigured() {

@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { KeyRound, Loader2, LogOut, ShieldCheck, UserPlus, X } from "lucide-react";
+import { FileSpreadsheet, KeyRound, Loader2, LogOut, ShieldCheck, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { useAuth } from "@/lib/authSession";
@@ -116,6 +117,31 @@ function StaffAndAccountContent() {
           Signed in as <span className="font-semibold text-[var(--text-primary)]">{user?.fullName}</span> ({user?.role})
         </p>
       </div>
+
+      {/* Owner-Only Excel / CSV Migration & Export Shortcut */}
+      {isOwner ? (
+        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-white p-4">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-[var(--brand-primary)]">
+              <FileSpreadsheet className="h-4 w-4" />
+            </span>
+            <div>
+              <h2 className="heading-tight text-sm font-bold text-[var(--text-primary)]">
+                Excel / CSV Import &amp; Backup Export
+              </h2>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Migrate your agency spreadsheet with dry-run validation or download a CSV backup.
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/import"
+            className="pressable inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--brand-primary)] bg-white px-3.5 text-xs font-semibold text-[var(--brand-primary)]"
+          >
+            Open Importer
+          </Link>
+        </section>
+      ) : null}
 
       {/* Owner-Only Staff Management */}
       {isOwner ? (

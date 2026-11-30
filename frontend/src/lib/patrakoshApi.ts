@@ -1,4 +1,4 @@
-import { apiRequest } from "./apiClient";
+import { apiRequest, readStoredBearerToken } from "./apiClient";
 
 export type UserRole = "OWNER" | "STAFF";
 export type VehicleCategory = "2W" | "4W_PRIVATE" | "GCV" | "PCV" | "MISC_D";
@@ -548,4 +548,85 @@ export function getDocumentDownloadUrl(
 
 export function deleteDocument(documentId: string): Promise<void> {
   return apiRequest(`/api/v1/documents/${documentId}`, { method: "DELETE" });
+}
+
+// --- OWNER-Only Excel/CSV Smart Migration Import & Export ---
+
+export interface CSVRowError {
+  rowNumber: number;
+  message: string;
+}
+
+export interface ParsedImportRow {
+  rowNumber: number;
+  clientFullName: string;
+  mobileNumber: string;
+  registrationNumber: string;
+  isUnregisteredNew: boolean;
+  vehicleCategory: VehicleCategory;
+  makeAndModel: string;
+  insurerName: string;
+  policyType: PolicyType;
+  policyStartDate: string;
+  policyExpiryDate: string;
+  noClaimBonusPercent: number;
+  grossPremiumInr: number;
+}
+
+export interface CSVImportPreview {
+  totalRows: number;
+  validCount: number;
+  errorCount: number;
+  previewRows: ParsedImportRow[];
+  rowErrors: CSVRowError[];
+}
+
+export interface CSVImportCommitResult {
+  totalRows: number;
+  clientsCreated: number;
+  clientsMatched: number;
+  vehiclesCreated: number;
+  vehiclesMatched: number;
+  policiesCreated: number;
+  skippedDuplicates: number;
+  errorCount: number;
+  rowErrors: CSVRowError[];
+}
+
+export function previewCSVImport(csvContent: string): Promise<CSVImportPreview> {
+  return apiRequest("/api/v1/import/csv/preview", {
+    method: "POST",
+    body: JSON.stringify({ csvContent }),
+  });
+}
+
+export function commitCSVImport(csvContent: string): Promise<CSVImportCommitResult> {
+  return apiRequest("/api/v1/import/csv/commit", {
+    method: "POST",
+    body: JSON.stringify({ csvContent }),
+  });
+}
+
+export async function downloadRenewalsCSV(): Promise<void> {
+  const apiBase = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
+    /\/+$/,
+    "",
+  );
+  const token = readStoredBearerToken();
+  const response = await fetch(`${apiBase}/api/v1/export/renewals.csv`, {
+    method: "GET",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!response.ok) {
+    throw new Error(`Export failed with status ${response.status}`);
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `patrakosh-renewals-${new Date().toISOString().slice(0, 10)}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
