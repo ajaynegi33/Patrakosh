@@ -12,6 +12,8 @@ import {
   Phone,
   Plus,
   RefreshCw,
+  Search,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
@@ -108,10 +110,19 @@ function SplitDeskRenewalsWorkspace() {
 
   const [activeWindow, setActiveWindow] = useState<string>("all");
   const [activeCategory, setActiveCategory] = useState<"" | VehicleCategory>("");
+  const [searchInput, setSearchInput] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [waLanguage, setWaLanguage] = useState<WhatsAppLanguage>("hinglish");
   const [noteDraftById, setNoteDraftById] = useState<Record<string, string>>({});
   const [dialogPolicy, setDialogPolicy] = useState<RenewalQueueItem | null>(null);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      setDebouncedSearch(searchInput.trim());
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [searchInput]);
 
   const loadWorkspace = useCallback(async () => {
     setIsLoading(true);
@@ -121,6 +132,7 @@ function SplitDeskRenewalsWorkspace() {
         listRenewals({
           window: activeWindow,
           category: activeCategory || undefined,
+          search: debouncedSearch || undefined,
           limit: 25,
           offset: 0,
         }),
@@ -137,7 +149,7 @@ function SplitDeskRenewalsWorkspace() {
     } finally {
       setIsLoading(false);
     }
-  }, [activeCategory, activeWindow]);
+  }, [activeCategory, activeWindow, debouncedSearch]);
 
   useEffect(() => {
     void loadWorkspace();
@@ -150,6 +162,7 @@ function SplitDeskRenewalsWorkspace() {
       const next = await listRenewals({
         window: activeWindow,
         category: activeCategory || undefined,
+        search: debouncedSearch || undefined,
         limit: 25,
         offset: items.length,
       });
@@ -287,7 +300,32 @@ function SplitDeskRenewalsWorkspace() {
           })}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-1 flex-wrap items-center justify-end gap-1.5">
+          <div className="relative min-w-[180px] flex-1 sm:max-w-[240px]">
+            <Search
+              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              enterKeyHint="search"
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+              placeholder="Filter plate, name, mobile…"
+              aria-label="Filter renewals queue"
+              className="min-h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-white py-1.5 pl-8 pr-8 text-xs text-[var(--text-primary)] placeholder:text-slate-400"
+            />
+            {searchInput ? (
+              <button
+                type="button"
+                onClick={() => setSearchInput("")}
+                aria-label="Clear queue filter"
+                className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:text-slate-700"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </div>
           <select
             aria-label="Filter by vehicle category"
             value={activeCategory}
@@ -357,7 +395,7 @@ function SplitDeskRenewalsWorkspace() {
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className="shrink-0 rounded border border-slate-300 bg-white px-1.5 py-0.5 font-mono text-xs font-bold text-[var(--brand-primary)]">
-                          {formatVehiclePlate(item.vehicleRegistrationNumber)}
+                          {formatVehiclePlate(item.vehicleRegistrationNumber, item.isUnregisteredNew)}
                         </span>
                         <span
                           className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold ${urgency.className}`}
@@ -387,6 +425,7 @@ function SplitDeskRenewalsWorkspace() {
                             whatsappNumber: item.clientWhatsappNumber,
                             clientFullName: item.clientFullName,
                             registrationNumber: item.vehicleRegistrationNumber,
+                            isUnregisteredNew: item.isUnregisteredNew,
                             makeAndModel: item.makeAndModel,
                             policyExpiryDate: item.policyExpiryDate,
                             insurerName: item.insurerName,
@@ -440,7 +479,10 @@ function SplitDeskRenewalsWorkspace() {
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded border border-slate-300 bg-slate-50 px-2 py-0.5 font-mono text-xs font-bold text-[var(--brand-primary)]">
-                      {formatVehiclePlate(selectedItem.vehicleRegistrationNumber)}
+                      {formatVehiclePlate(
+                        selectedItem.vehicleRegistrationNumber,
+                        selectedItem.isUnregisteredNew,
+                      )}
                     </span>
                     <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
                       {formatCategoryLabel(selectedItem.vehicleCategory)}
@@ -537,6 +579,7 @@ function SplitDeskRenewalsWorkspace() {
                     whatsappNumber: selectedItem.clientWhatsappNumber,
                     clientFullName: selectedItem.clientFullName,
                     registrationNumber: selectedItem.vehicleRegistrationNumber,
+                    isUnregisteredNew: selectedItem.isUnregisteredNew,
                     makeAndModel: selectedItem.makeAndModel,
                     policyExpiryDate: selectedItem.policyExpiryDate,
                     insurerName: selectedItem.insurerName,
@@ -549,6 +592,7 @@ function SplitDeskRenewalsWorkspace() {
                     whatsappNumber: selectedItem.clientWhatsappNumber,
                     clientFullName: selectedItem.clientFullName,
                     registrationNumber: selectedItem.vehicleRegistrationNumber,
+                    isUnregisteredNew: selectedItem.isUnregisteredNew,
                     makeAndModel: selectedItem.makeAndModel,
                     policyExpiryDate: selectedItem.policyExpiryDate,
                     insurerName: selectedItem.insurerName,

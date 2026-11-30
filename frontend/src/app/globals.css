@@ -66,6 +66,7 @@ select {
   margin-top: 4px;
 }
 
+.field-group:has(:is(input, textarea, select):user-invalid) .field-error-msg,
 :is(input, textarea, select):user-invalid + .field-error-msg {
   display: block;
 }
@@ -125,6 +126,10 @@ a,
 
 /* Gate hover effects so touch devices never get sticky hover */
 @media (hover: hover) and (pointer: fine) {
+  .hover-card {
+    transition: border-color 150ms ease;
+  }
+
   .hover-card:hover {
     border-color: #cbd5e1;
   }

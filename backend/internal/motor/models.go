@@ -112,6 +112,7 @@ type PolicyDetail struct {
 type RenewalQueueItem struct {
 	Policy
 	VehicleRegistrationNumber string  `json:"vehicleRegistrationNumber"`
+	IsUnregisteredNew         bool    `json:"isUnregisteredNew"`
 	VehicleCategory           string  `json:"vehicleCategory"`
 	MakeAndModel              string  `json:"makeAndModel"`
 	ClientID                  string  `json:"clientId"`

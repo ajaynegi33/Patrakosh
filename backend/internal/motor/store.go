@@ -777,7 +777,7 @@ func (s *Store) ListRenewals(ctx context.Context, filter RenewalFilter, todayIST
 			p.net_premium_inr::float8, p.gst_amount_inr::float8, p.gross_premium_inr::float8,
 			p.renewal_status, p.next_followup_date, p.last_whatsapp_reminded_at, p.followup_notes,
 			p.created_at, p.updated_at,
-			v.registration_number, v.vehicle_category, v.make_and_model,
+			v.registration_number, v.is_unregistered_new, v.vehicle_category, v.make_and_model,
 			c.id, c.full_name, c.mobile_number, c.whatsapp_number, c.sub_agent_name
 		%s
 		WHERE %s
@@ -808,7 +808,7 @@ func (s *Store) ListRenewals(ctx context.Context, filter RenewalFilter, todayIST
 			&item.NetPremiumINR, &item.GSTAmountINR, &item.GrossPremiumINR,
 			&item.RenewalStatus, &nextFollowup, &item.LastWhatsAppRemindedAt, &item.FollowupNotes,
 			&item.CreatedAt, &item.UpdatedAt,
-			&item.VehicleRegistrationNumber, &item.VehicleCategory, &item.MakeAndModel,
+			&item.VehicleRegistrationNumber, &item.IsUnregisteredNew, &item.VehicleCategory, &item.MakeAndModel,
 			&item.ClientID, &item.ClientFullName, &item.ClientMobileNumber, &item.ClientWhatsAppNumber, &item.SubAgentName,
 		); err != nil {
 			return nil, 0, fmt.Errorf("scan renewal row: %w", err)

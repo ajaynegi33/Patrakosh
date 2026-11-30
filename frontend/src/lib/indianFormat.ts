@@ -20,6 +20,21 @@ const indianDateFormatter = new Intl.DateTimeFormat("en-IN", {
   timeZone: "UTC",
 });
 
+const istIsoDateFormatter = new Intl.DateTimeFormat("en-CA", {
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  timeZone: "Asia/Kolkata",
+});
+
+/**
+ * Returns today's calendar date in IST (Asia/Kolkata) formatted as YYYY-MM-DD.
+ * Avoids the UTC midnight mismatch between 12:00 AM and 5:29 AM IST.
+ */
+export function getTodayISTISO(): string {
+  return istIsoDateFormatter.format(new Date());
+}
+
 /**
  * Formats INR using authentic Indian lakh/crore grouping (e.g. ₹12,48,590).
  */

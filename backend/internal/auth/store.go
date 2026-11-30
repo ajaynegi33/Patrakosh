@@ -396,6 +396,20 @@ func (s *Store) RevokeAllUserSessions(ctx context.Context, userID string) error 
 	return nil
 }
 
+// PruneExpiredSessions deletes stale expired/revoked sessions older than 30 days to keep DB storage small.
+func (s *Store) PruneExpiredSessions(ctx context.Context) (int64, error) {
+	tag, err := s.pool.Exec(
+		ctx,
+		`DELETE FROM sessions
+		 WHERE expires_at < NOW() - INTERVAL '30 days'
+		    OR (revoked_at IS NOT NULL AND revoked_at < NOW() - INTERVAL '30 days')`,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("prune expired sessions: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
 // WriteAuditLog records a security-relevant event in audit_logs.
 func (s *Store) WriteAuditLog(
 	ctx context.Context,

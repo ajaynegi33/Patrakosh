@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FileSpreadsheet, KeyRound, Loader2, LogOut, ShieldCheck, UserPlus, X } from "lucide-react";
+import { FileSpreadsheet, KeyRound, Loader2, LogOut, ShieldCheck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { ConfirmDialog, ModalDialog } from "@/components/ModalDialog";
 import { useAuth } from "@/lib/authSession";
 import {
   changeOwnPassword,
@@ -16,6 +17,7 @@ import {
   type AgencyUser,
   type UserRole,
 } from "@/lib/patrakoshApi";
+import { useFormAriaSync } from "@/lib/useFormAriaSync";
 
 export default function StaffAndAccountPage() {
   return (
@@ -34,6 +36,11 @@ function StaffAndAccountContent() {
   const [isLoadingStaff, setIsLoadingStaff] = useState(false);
   const [addStaffOpen, setAddStaffOpen] = useState(false);
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+  const [memberToDeactivate, setMemberToDeactivate] = useState<AgencyUser | null>(null);
+  const [isTogglingMember, setIsTogglingMember] = useState(false);
+
+  const passwordFormRef = useRef<HTMLFormElement>(null);
+  useFormAriaSync(passwordFormRef);
 
   const loadStaff = useCallback(async () => {
     if (!isOwner) return;
@@ -83,17 +90,8 @@ function StaffAndAccountContent() {
     }
   };
 
-  const handleToggleActive = async (member: AgencyUser) => {
-    const nextState = !member.isActive;
-    if (
-      !nextState &&
-      !window.confirm(
-        `Deactivate ${member.fullName}? All their active sessions will be revoked immediately.`,
-      )
-    ) {
-      return;
-    }
-
+  const executeToggleActive = async (member: AgencyUser, nextState: boolean) => {
+    setIsTogglingMember(true);
     try {
       const res = await updateAgencyUserStatus(member.id, nextState);
       setStaffList((prev) => prev.map((u) => (u.id === member.id ? res.user : u)));
@@ -102,9 +100,20 @@ function StaffAndAccountContent() {
           ? `Reactivated ${member.fullName}`
           : `Deactivated ${member.fullName} · Active sessions revoked`,
       );
+      setMemberToDeactivate(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to update staff status");
+    } finally {
+      setIsTogglingMember(false);
     }
+  };
+
+  const handleToggleActive = (member: AgencyUser) => {
+    if (member.isActive) {
+      setMemberToDeactivate(member);
+      return;
+    }
+    void executeToggleActive(member, true);
   };
 
   return (
@@ -229,9 +238,9 @@ function StaffAndAccountContent() {
           </h2>
         </div>
 
-        <form onSubmit={handleChangePassword} className="mt-3 space-y-3">
+        <form ref={passwordFormRef} onSubmit={handleChangePassword} className="mt-3 space-y-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
+            <div className="field-group">
               <label htmlFor="cur-pass" className="block text-xs font-semibold text-[var(--text-primary)]">
                 Current Password
               </label>
@@ -241,10 +250,14 @@ function StaffAndAccountContent() {
                 type="password"
                 required
                 autoComplete="current-password"
+                data-error="cur-pass-error"
                 className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
               />
+              <p id="cur-pass-error" className="field-error-msg">
+                Enter your current password.
+              </p>
             </div>
-            <div>
+            <div className="field-group">
               <label htmlFor="new-pass" className="block text-xs font-semibold text-[var(--text-primary)]">
                 New Password (min 10 chars)
               </label>
@@ -256,9 +269,12 @@ function StaffAndAccountContent() {
                 minLength={10}
                 maxLength={128}
                 autoComplete="new-password"
+                data-error="new-pass-error"
                 className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
               />
-              <p className="field-error-msg">Password must be at least 10 characters long.</p>
+              <p id="new-pass-error" className="field-error-msg">
+                Password must be at least 10 characters long.
+              </p>
             </div>
           </div>
 
@@ -289,11 +305,31 @@ function StaffAndAccountContent() {
       </section>
 
       {isOwner ? (
-        <AddStaffDialog
-          isOpen={addStaffOpen}
-          onClose={() => setAddStaffOpen(false)}
-          onCreated={(created) => setStaffList((prev) => [...prev, created])}
-        />
+        <>
+          <AddStaffDialog
+            isOpen={addStaffOpen}
+            onClose={() => setAddStaffOpen(false)}
+            onCreated={(created) => setStaffList((prev) => [...prev, created])}
+          />
+          <ConfirmDialog
+            isOpen={Boolean(memberToDeactivate)}
+            onClose={() => setMemberToDeactivate(null)}
+            onConfirm={() => {
+              if (memberToDeactivate) {
+                void executeToggleActive(memberToDeactivate, false);
+              }
+            }}
+            title="Deactivate Staff Account"
+            message={
+              memberToDeactivate
+                ? `Deactivate ${memberToDeactivate.fullName}? All their active sessions will be revoked immediately.`
+                : ""
+            }
+            confirmLabel="Deactivate Staff"
+            isDestructive
+            isLoading={isTogglingMember}
+          />
+        </>
       ) : null}
     </div>
   );
@@ -308,37 +344,9 @@ function AddStaffDialog({
   onClose: () => void;
   onCreated: (u: AgencyUser) => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const titleId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  useFormAriaSync(formRef);
   const [isSaving, setIsSaving] = useState(false);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) dialog.showModal();
-    if (!isOpen && dialog.open) dialog.close();
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const handleClose = () => onClose();
-    dialog.addEventListener("close", handleClose);
-
-    const needsFallback = !("closedBy" in HTMLDialogElement.prototype);
-    const handleBackdrop = (event: MouseEvent) => {
-      if (event.target !== dialog) return;
-      const r = dialog.getBoundingClientRect();
-      if (event.clientY < r.top || event.clientY > r.bottom || event.clientX < r.left || event.clientX > r.right) {
-        dialog.close();
-      }
-    };
-    if (needsFallback) dialog.addEventListener("click", handleBackdrop);
-    return () => {
-      dialog.removeEventListener("close", handleClose);
-      if (needsFallback) dialog.removeEventListener("click", handleBackdrop);
-    };
-  }, [onClose]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -357,7 +365,7 @@ function AddStaffDialog({
       toast.success(`Added ${res.user.fullName} (${res.user.role})`);
       onCreated(res.user);
       form.reset();
-      dialogRef.current?.close();
+      onClose();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to add staff member");
     } finally {
@@ -366,110 +374,101 @@ function AddStaffDialog({
   };
 
   return (
-    <dialog
-      ref={dialogRef}
-      {...({ closedby: "any" } as Record<string, string>)}
-      aria-labelledby={titleId}
-      className="patrakosh-dialog"
-    >
-      <div className="p-4 sm:p-5">
-        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-          <h2 id={titleId} className="heading-tight text-base font-bold text-[var(--text-primary)]">
-            Add Staff Member
-          </h2>
-          <button
-            type="button"
-            onClick={() => dialogRef.current?.close()}
-            aria-label="Close dialog"
-            className="pressable flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-slate-600"
-          >
-            <X className="h-4 w-4" />
-          </button>
+    <ModalDialog isOpen={isOpen} onClose={onClose} title="Add Staff Member">
+      <form ref={formRef} onSubmit={handleSubmit} className="space-y-3 p-4 sm:p-5">
+        <div className="field-group">
+          <label htmlFor="st-name" className="block text-xs font-semibold text-[var(--text-primary)]">
+            Full Name *
+          </label>
+          <input
+            id="st-name"
+            name="fullName"
+            type="text"
+            required
+            minLength={2}
+            maxLength={120}
+            data-error="st-name-error"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+          />
+          <p id="st-name-error" className="field-error-msg">
+            Enter a name (2–120 characters).
+          </p>
+        </div>
+        <div className="field-group">
+          <label htmlFor="st-email" className="block text-xs font-semibold text-[var(--text-primary)]">
+            Email Address *
+          </label>
+          <input
+            id="st-email"
+            name="email"
+            type="email"
+            required
+            spellCheck={false}
+            data-error="st-email-error"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+          />
+          <p id="st-email-error" className="field-error-msg">
+            Enter a valid email address.
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="st-mobile" className="block text-xs font-semibold text-[var(--text-primary)]">
+              Indian Mobile (optional)
+            </label>
+            <input
+              id="st-mobile"
+              name="mobileNumber"
+              type="tel"
+              inputMode="numeric"
+              maxLength={10}
+              className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+            />
+          </div>
+          <div>
+            <label htmlFor="st-role" className="block text-xs font-semibold text-[var(--text-primary)]">
+              Role
+            </label>
+            <select
+              id="st-role"
+              name="role"
+              defaultValue="STAFF"
+              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+            >
+              <option value="STAFF">STAFF (No Deletes / No Staff Mgmt)</option>
+              <option value="OWNER">OWNER (Full Access)</option>
+            </select>
+          </div>
+        </div>
+        <div className="field-group">
+          <label htmlFor="st-pass" className="block text-xs font-semibold text-[var(--text-primary)]">
+            Temporary Password (min 10 chars) *
+          </label>
+          <input
+            id="st-pass"
+            name="password"
+            type="password"
+            required
+            minLength={10}
+            maxLength={128}
+            autoComplete="new-password"
+            data-error="st-pass-error"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+          />
+          <p id="st-pass-error" className="field-error-msg">
+            Password must be at least 10 characters long.
+          </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3">
-          <div>
-            <label htmlFor="st-name" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Full Name *
-            </label>
-            <input
-              id="st-name"
-              name="fullName"
-              type="text"
-              required
-              minLength={2}
-              maxLength={120}
-              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-            />
-          </div>
-          <div>
-            <label htmlFor="st-email" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Email Address *
-            </label>
-            <input
-              id="st-email"
-              name="email"
-              type="email"
-              required
-              spellCheck={false}
-              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-            />
-          </div>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor="st-mobile" className="block text-xs font-semibold text-[var(--text-primary)]">
-                Indian Mobile (optional)
-              </label>
-              <input
-                id="st-mobile"
-                name="mobileNumber"
-                type="tel"
-                inputMode="numeric"
-                maxLength={10}
-                className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-              />
-            </div>
-            <div>
-              <label htmlFor="st-role" className="block text-xs font-semibold text-[var(--text-primary)]">
-                Role
-              </label>
-              <select
-                id="st-role"
-                name="role"
-                defaultValue="STAFF"
-                className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-              >
-                <option value="STAFF">STAFF (No Deletes / No Staff Mgmt)</option>
-                <option value="OWNER">OWNER (Full Access)</option>
-              </select>
-            </div>
-          </div>
-          <div>
-            <label htmlFor="st-pass" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Temporary Password (min 10 chars) *
-            </label>
-            <input
-              id="st-pass"
-              name="password"
-              type="password"
-              required
-              minLength={10}
-              maxLength={128}
-              autoComplete="new-password"
-              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={isSaving}
-            className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
-          >
-            {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            Create Staff Account
-          </button>
-        </form>
-      </div>
-    </dialog>
+        <button
+          type="submit"
+          disabled={isSaving}
+          className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
+        >
+          {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          Create Staff Account
+        </button>
+      </form>
+    </ModalDialog>
   );
 }

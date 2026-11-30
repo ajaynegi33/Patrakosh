@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CarFront, ChevronRight, Loader2, Phone, Plus, Search, Users, X } from "lucide-react";
+import { CarFront, ChevronRight, Loader2, Phone, Plus, Search, Users } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { ModalDialog } from "@/components/ModalDialog";
 import { pluralize } from "@/lib/indianFormat";
 import { createClient, listClients, type ClientListItem } from "@/lib/patrakoshApi";
+import { useFormAriaSync } from "@/lib/useFormAriaSync";
 
 export default function ClientsPage() {
   return (
@@ -123,7 +125,7 @@ function ClientsDirectoryContent() {
               <Link
                 key={client.id}
                 href={`/clients/view?id=${encodeURIComponent(client.id)}`}
-                className="hover-card flex items-center justify-between gap-3 p-3 transition-colors duration-150 sm:px-4"
+                className="hover-card flex items-center justify-between gap-3 p-3 sm:px-4"
               >
                 <div className="min-w-0 flex-1">
                   <p className="break-words text-sm font-semibold text-[var(--text-primary)]">
@@ -194,38 +196,9 @@ function AddClientDialog({
   onClose: () => void;
   onCreated: (client: Awaited<ReturnType<typeof createClient>>["client"]) => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement | null>(null);
-  const titleId = useId();
+  const formRef = useRef<HTMLFormElement>(null);
+  useFormAriaSync(formRef);
   const [isSaving, setIsSaving] = useState(false);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    if (isOpen && !dialog.open) dialog.showModal();
-    if (!isOpen && dialog.open) dialog.close();
-  }, [isOpen]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    const handleClose = () => onClose();
-    dialog.addEventListener("close", handleClose);
-
-    const needsFallback = !("closedBy" in HTMLDialogElement.prototype);
-    const handleBackdrop = (event: MouseEvent) => {
-      if (event.target !== dialog) return;
-      const r = dialog.getBoundingClientRect();
-      if (event.clientY < r.top || event.clientY > r.bottom || event.clientX < r.left || event.clientX > r.right) {
-        dialog.close();
-      }
-    };
-    if (needsFallback) dialog.addEventListener("click", handleBackdrop);
-
-    return () => {
-      dialog.removeEventListener("close", handleClose);
-      if (needsFallback) dialog.removeEventListener("click", handleBackdrop);
-    };
-  }, [onClose]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -247,7 +220,7 @@ function AddClientDialog({
       toast.success(`Added client ${res.client.fullName}`);
       onCreated(res.client);
       form.reset();
-      dialogRef.current?.close();
+      onClose();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to add client");
     } finally {
@@ -256,129 +229,115 @@ function AddClientDialog({
   };
 
   return (
-    <dialog
-      ref={dialogRef}
-      {...({ closedby: "any" } as Record<string, string>)}
-      aria-labelledby={titleId}
-      className="patrakosh-dialog"
-    >
-      <div className="p-4 sm:p-5">
-        <div className="flex items-center justify-between border-b border-[var(--border-subtle)] pb-3">
-          <h2 id={titleId} className="heading-tight text-base font-bold text-[var(--text-primary)]">
-            Add Motor Client
-          </h2>
-          <button
-            type="button"
-            onClick={() => dialogRef.current?.close()}
-            aria-label="Close dialog"
-            className="pressable flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] text-slate-600"
-          >
-            <X className="h-4 w-4" />
-          </button>
+    <ModalDialog isOpen={isOpen} onClose={onClose} title="Add Motor Client">
+      <form ref={formRef} onSubmit={handleSubmit} className="space-y-3 p-4 sm:p-5">
+        <div className="field-group">
+          <label htmlFor="cli-name" className="block text-xs font-semibold text-[var(--text-primary)]">
+            Full Name *
+          </label>
+          <input
+            id="cli-name"
+            name="fullName"
+            type="text"
+            required
+            minLength={2}
+            maxLength={120}
+            autoComplete="name"
+            data-error="cli-name-error"
+            placeholder="e.g. Suresh Kulkarni"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+          />
+          <p id="cli-name-error" className="field-error-msg">
+            Enter a name (2–120 characters).
+          </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="mt-4 space-y-3">
-          <div>
-            <label htmlFor="cli-name" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Full Name *
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="field-group">
+            <label htmlFor="cli-mobile" className="block text-xs font-semibold text-[var(--text-primary)]">
+              Mobile (+91) *
             </label>
             <input
-              id="cli-name"
-              name="fullName"
-              type="text"
+              id="cli-mobile"
+              name="mobileNumber"
+              type="tel"
+              inputMode="numeric"
               required
-              minLength={2}
-              maxLength={120}
-              autoComplete="name"
-              placeholder="e.g. Suresh Kulkarni"
+              data-error="cli-mobile-error"
+              placeholder="9876543210"
+              className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+            />
+            <p id="cli-mobile-error" className="field-error-msg">
+              Enter a 10-digit Indian mobile number.
+            </p>
+          </div>
+          <div>
+            <label htmlFor="cli-wa" className="block text-xs font-semibold text-[var(--text-primary)]">
+              WhatsApp (if different)
+            </label>
+            <input
+              id="cli-wa"
+              name="whatsappNumber"
+              type="tel"
+              inputMode="numeric"
+              placeholder="Optional"
+              className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="cli-city" className="block text-xs font-semibold text-[var(--text-primary)]">
+              City
+            </label>
+            <input
+              id="cli-city"
+              name="city"
+              type="text"
+              maxLength={80}
+              placeholder="e.g. Pune"
               className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
             />
-            <p className="field-error-msg">Enter a name (2–120 characters).</p>
           </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor="cli-mobile" className="block text-xs font-semibold text-[var(--text-primary)]">
-                Mobile (+91) *
-              </label>
-              <input
-                id="cli-mobile"
-                name="mobileNumber"
-                type="tel"
-                inputMode="numeric"
-                required
-                placeholder="9876543210"
-                className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-              />
-            </div>
-            <div>
-              <label htmlFor="cli-wa" className="block text-xs font-semibold text-[var(--text-primary)]">
-                WhatsApp (if different)
-              </label>
-              <input
-                id="cli-wa"
-                name="whatsappNumber"
-                type="tel"
-                inputMode="numeric"
-                placeholder="Optional"
-                className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor="cli-city" className="block text-xs font-semibold text-[var(--text-primary)]">
-                City
-              </label>
-              <input
-                id="cli-city"
-                name="city"
-                type="text"
-                maxLength={80}
-                placeholder="e.g. Pune"
-                className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-              />
-            </div>
-            <div>
-              <label htmlFor="cli-subagent" className="block text-xs font-semibold text-[var(--text-primary)]">
-                Sub-Agent / POSP
-              </label>
-              <input
-                id="cli-subagent"
-                name="subAgentName"
-                type="text"
-                maxLength={100}
-                placeholder="Direct or POSP name"
-                className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-              />
-            </div>
-          </div>
-
           <div>
-            <label htmlFor="cli-notes" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Notes
+            <label htmlFor="cli-subagent" className="block text-xs font-semibold text-[var(--text-primary)]">
+              Sub-Agent / POSP
             </label>
-            <textarea
-              id="cli-notes"
-              name="notes"
-              rows={2}
-              maxLength={1000}
-              placeholder="Preferred call time, fleet details…"
-              className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+            <input
+              id="cli-subagent"
+              name="subAgentName"
+              type="text"
+              maxLength={100}
+              placeholder="Direct or POSP name"
+              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
             />
           </div>
+        </div>
 
-          <button
-            type="submit"
-            disabled={isSaving}
-            className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
-          >
-            {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-            Save Client
-          </button>
-        </form>
-      </div>
-    </dialog>
+        <div>
+          <label htmlFor="cli-notes" className="block text-xs font-semibold text-[var(--text-primary)]">
+            Notes
+          </label>
+          <textarea
+            id="cli-notes"
+            name="notes"
+            rows={2}
+            maxLength={1000}
+            placeholder="Preferred call time, fleet details…"
+            className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={isSaving}
+          className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
+        >
+          {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          Save Client
+        </button>
+      </form>
+    </ModalDialog>
   );
 }

@@ -1,4 +1,10 @@
-import { apiRequest, readStoredBearerToken } from "./apiClient";
+import {
+  apiRequest,
+  readStoredBearerToken,
+  SESSION_STORAGE_KEY,
+  UNAUTHORIZED_EVENT,
+} from "./apiClient";
+import { getTodayISTISO } from "./indianFormat";
 
 export type UserRole = "OWNER" | "STAFF";
 export type VehicleCategory = "2W" | "4W_PRIVATE" | "GCV" | "PCV" | "MISC_D";
@@ -115,8 +121,15 @@ export interface ClientDetail extends ClientRecord {
   documentCount: number;
 }
 
+export interface VehicleDetail extends VehicleRecord {
+  client: ClientRecord;
+  policies: PolicyRecord[];
+  documentCount: number;
+}
+
 export interface RenewalQueueItem extends PolicyRecord {
   vehicleRegistrationNumber: string;
+  isUnregisteredNew: boolean;
   vehicleCategory: VehicleCategory;
   makeAndModel: string;
   clientId: string;
@@ -364,6 +377,10 @@ export function createVehicle(payload: {
   });
 }
 
+export function getVehicleDetail(vehicleId: string): Promise<{ vehicle: VehicleDetail }> {
+  return apiRequest(`/api/v1/vehicles/${vehicleId}`, { method: "GET" });
+}
+
 export function updateVehicle(
   vehicleId: string,
   payload: Partial<{
@@ -430,6 +447,34 @@ export function createPolicy(payload: {
 }): Promise<{ policy: PolicyRecord }> {
   return apiRequest("/api/v1/policies", {
     method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function updatePolicy(
+  policyId: string,
+  payload: Partial<{
+    insurerName: string;
+    policyNumber: string;
+    policyType: PolicyType;
+    policyStartDate: string;
+    policyExpiryDate: string;
+    thirdPartyExpiryDate: string;
+    insuredDeclaredValueInr: number;
+    noClaimBonusPercent: number;
+    claimTakenPreviousYear: boolean;
+    addons: string[];
+    ownDamagePremiumInr: number;
+    thirdPartyPremiumInr: number;
+    gstAmountInr: number;
+    grossPremiumInr: number;
+    renewalStatus: RenewalStatus;
+    nextFollowupDate: string;
+    followupNotes: string;
+  }>,
+): Promise<{ policy: PolicyRecord }> {
+  return apiRequest(`/api/v1/policies/${policyId}`, {
+    method: "PATCH",
     body: JSON.stringify(payload),
   });
 }
@@ -618,13 +663,17 @@ export async function downloadRenewalsCSV(): Promise<void> {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!response.ok) {
+    if (response.status === 401 && token && typeof window !== "undefined") {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+    }
     throw new Error(`Export failed with status ${response.status}`);
   }
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `patrakosh-renewals-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.download = `patrakosh-renewals-${getTodayISTISO()}.csv`;
   document.body.appendChild(link);
   link.click();
   link.remove();

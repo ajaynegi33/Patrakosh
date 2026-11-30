@@ -3,10 +3,10 @@
 import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { CheckCircle2, Loader2, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
-import { formatINR, formatVehiclePlate } from "@/lib/indianFormat";
+import { formatINR, formatVehiclePlate, getTodayISTISO } from "@/lib/indianFormat";
 import {
   createPolicy,
   getClientDetail,
@@ -71,15 +71,18 @@ function NewPolicyFormContent() {
   const preselectedClientId = searchParams.get("clientId") ?? "";
   const preselectedVehicleId = searchParams.get("vehicleId") ?? "";
 
-  const [clients, setClients] = useState<ClientListItem[]>([]);
+  const [clientResults, setClientResults] = useState<ClientListItem[]>([]);
+  const [clientSearch, setClientSearch] = useState("");
+  const [isSearchingClients, setIsSearchingClients] = useState(false);
   const [selectedClientId, setSelectedClientId] = useState(preselectedClientId);
+  const [selectedClientLabel, setSelectedClientLabel] = useState("");
   const [vehicles, setVehicles] = useState<VehicleWithLatestPolicy[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState(preselectedVehicleId);
   const [policyType, setPolicyType] = useState<PolicyType>("COMPREHENSIVE");
 
-  const todayISO = new Date().toISOString().slice(0, 10);
-  const [startDate, setStartDate] = useState(todayISO);
-  const [expiryDate, setExpiryDate] = useState(calculateOneYearExpiryISO(todayISO));
+  const [initialTodayISO] = useState(() => getTodayISTISO());
+  const [startDate, setStartDate] = useState(initialTodayISO);
+  const [expiryDate, setExpiryDate] = useState(() => calculateOneYearExpiryISO(initialTodayISO));
   const [odPremium, setOdPremium] = useState("0");
   const [tpPremium, setTpPremium] = useState("0");
   const [gstOverride, setGstOverride] = useState("");
@@ -87,19 +90,41 @@ function NewPolicyFormContent() {
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    void listClients({ limit: 100, offset: 0 })
-      .then((res) => setClients(res.items))
-      .catch(() => {});
-  }, []);
+    if (selectedClientId) return;
+    let active = true;
+    setIsSearchingClients(true);
+    const timer = window.setTimeout(() => {
+      void listClients({
+        search: clientSearch.trim() || undefined,
+        limit: 25,
+        offset: 0,
+      })
+        .then((res) => {
+          if (active) setClientResults(res.items);
+        })
+        .catch(() => {
+          if (active) setClientResults([]);
+        })
+        .finally(() => {
+          if (active) setIsSearchingClients(false);
+        });
+    }, 180);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [clientSearch, selectedClientId]);
 
   useEffect(() => {
     if (!selectedClientId) {
+      setSelectedClientLabel("");
       setVehicles([]);
       setSelectedVehicleId("");
       return;
     }
     void getClientDetail(selectedClientId)
       .then((res) => {
+        setSelectedClientLabel(`${res.client.fullName} (+91 ${res.client.mobileNumber})`);
         setVehicles(res.client.vehicles);
         if (
           preselectedVehicleId &&
@@ -190,23 +215,76 @@ function NewPolicyFormContent() {
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
-            <label htmlFor="pol-client" className="block text-xs font-semibold text-[var(--text-primary)]">
+            <label htmlFor="pol-client-search" className="block text-xs font-semibold text-[var(--text-primary)]">
               Client *
             </label>
-            <select
-              id="pol-client"
-              required
-              value={selectedClientId}
-              onChange={(e) => setSelectedClientId(e.target.value)}
-              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-            >
-              <option value="">Select client…</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.fullName} ({c.mobileNumber})
-                </option>
-              ))}
-            </select>
+            {selectedClientId ? (
+              <div className="mt-1 flex min-h-11 items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs">
+                <span className="min-w-0 truncate font-semibold text-[var(--brand-primary)]">
+                  {selectedClientLabel || "Loading client…"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedClientId("");
+                    setClientSearch("");
+                  }}
+                  aria-label="Change selected client"
+                  className="pressable inline-flex h-7 shrink-0 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[11px] font-semibold text-slate-700"
+                >
+                  <X className="h-3 w-3" />
+                  Change
+                </button>
+              </div>
+            ) : (
+              <div className="mt-1 space-y-1.5">
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="pol-client-search"
+                    type="search"
+                    value={clientSearch}
+                    onChange={(e) => setClientSearch(e.target.value)}
+                    placeholder="Search client by name or mobile…"
+                    className="min-h-11 w-full rounded-lg border border-slate-300 bg-white py-2 pl-9 pr-3 text-[var(--text-primary)]"
+                  />
+                </div>
+                <div className="max-h-44 overflow-y-auto rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] divide-y divide-slate-200">
+                  {isSearchingClients ? (
+                    <p className="px-3 py-2 text-xs text-slate-500">Searching clients…</p>
+                  ) : clientResults.length === 0 ? (
+                    <p className="px-3 py-2 text-xs text-slate-500">
+                      No clients matched.{" "}
+                      <Link href="/clients" className="font-semibold text-[var(--brand-interactive)] underline">
+                        Add client
+                      </Link>
+                    </p>
+                  ) : (
+                    clientResults.map((c) => (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedClientId(c.id);
+                          setSelectedClientLabel(`${c.fullName} (+91 ${c.mobileNumber})`);
+                        }}
+                        className="flex w-full items-center justify-between gap-2 bg-white px-3 py-2 text-left text-xs hover:bg-blue-50/70"
+                      >
+                        <span className="truncate font-semibold text-[var(--text-primary)]">
+                          {c.fullName}
+                        </span>
+                        <span className="tabular-figures shrink-0 text-[11px] text-slate-500">
+                          +91 {c.mobileNumber}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
           <div>

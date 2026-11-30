@@ -12,9 +12,10 @@ import {
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
+import { ConfirmDialog } from "@/components/ModalDialog";
 import { useAuth } from "@/lib/authSession";
 import { formatCompactBytes, prepareDocumentForUpload } from "@/lib/documentCompression";
-import { formatIndianDate } from "@/lib/indianFormat";
+import { formatIndianDate, formatVehiclePlate } from "@/lib/indianFormat";
 import {
   confirmDocumentUpload,
   deleteDocument,
@@ -40,10 +41,18 @@ const DOCUMENT_TYPE_OPTIONS: ReadonlyArray<{ value: DocumentType; label: string 
   { value: "OTHER", label: "Other Document" },
 ];
 
+interface VaultVehicleOption {
+  id: string;
+  registrationNumber: string;
+  isUnregisteredNew: boolean;
+  makeAndModel: string;
+}
+
 interface DocumentVaultPanelProps {
   clientId?: string;
   vehicleId?: string;
   policyId?: string;
+  vehicles?: VaultVehicleOption[];
   title?: string;
 }
 
@@ -51,6 +60,7 @@ export function DocumentVaultPanel({
   clientId,
   vehicleId,
   policyId,
+  vehicles,
   title = "Private R2 Document Vault",
 }: DocumentVaultPanelProps) {
   const { user } = useAuth();
@@ -59,9 +69,12 @@ export function DocumentVaultPanel({
   const [documents, setDocuments] = useState<VaultDocument[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [documentType, setDocumentType] = useState<DocumentType>("RC_FRONT");
+  const [selectedVehicleId, setSelectedVehicleId] = useState<string>("");
   const [aadhaarLastFour, setAadhaarLastFour] = useState("");
   const [aadhaarMaskedConfirmed, setAadhaarMaskedConfirmed] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [docPendingDelete, setDocPendingDelete] = useState<VaultDocument | null>(null);
+  const [isDeletingDoc, setIsDeletingDoc] = useState(false);
 
   const loadDocs = useCallback(async () => {
     if (!clientId && !vehicleId && !policyId) return;
@@ -110,7 +123,7 @@ export function DocumentVaultPanel({
 
       const presign = await presignDocumentUpload({
         clientId,
-        vehicleId,
+        vehicleId: vehicleId ?? (selectedVehicleId || undefined),
         policyId,
         documentType,
         originalFileName: prepared.originalFileName,
@@ -161,13 +174,18 @@ export function DocumentVaultPanel({
     }
   };
 
-  const handleDelete = async (doc: VaultDocument) => {
+  const handleConfirmDelete = async () => {
+    if (!docPendingDelete || isDeletingDoc) return;
+    setIsDeletingDoc(true);
     try {
-      await deleteDocument(doc.id);
-      setDocuments((prev) => prev.filter((item) => item.id !== doc.id));
-      toast.success(`Deleted ${doc.originalFileName}`);
+      await deleteDocument(docPendingDelete.id);
+      setDocuments((prev) => prev.filter((item) => item.id !== docPendingDelete.id));
+      toast.success(`Deleted ${docPendingDelete.originalFileName}`);
+      setDocPendingDelete(null);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to delete document");
+    } finally {
+      setIsDeletingDoc(false);
     }
   };
 
@@ -205,6 +223,30 @@ export function DocumentVaultPanel({
               ))}
             </select>
           </div>
+
+          {!vehicleId && vehicles && vehicles.length > 0 ? (
+            <div className="min-w-0 flex-1">
+              <label
+                htmlFor="vault-vehicle-link"
+                className="block text-xs font-semibold text-[var(--text-secondary)]"
+              >
+                Attach to Vehicle (optional)
+              </label>
+              <select
+                id="vault-vehicle-link"
+                value={selectedVehicleId}
+                onChange={(e) => setSelectedVehicleId(e.target.value)}
+                className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-[var(--text-primary)]"
+              >
+                <option value="">Client-level KYC</option>
+                {vehicles.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {formatVehiclePlate(v.registrationNumber, v.isUnregisteredNew)} · {v.makeAndModel}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : null}
 
           <input
             ref={fileInputRef}
@@ -292,6 +334,19 @@ export function DocumentVaultPanel({
                         <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
                           {doc.documentType.replace(/_/g, " ")}
                         </span>
+                        {doc.vehicleId && vehicles ? (
+                          (() => {
+                            const matchedVehicle = vehicles.find((v) => v.id === doc.vehicleId);
+                            return matchedVehicle ? (
+                              <span className="shrink-0 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--brand-primary)]">
+                                {formatVehiclePlate(
+                                  matchedVehicle.registrationNumber,
+                                  matchedVehicle.isUnregisteredNew,
+                                )}
+                              </span>
+                            ) : null;
+                          })()
+                        ) : null}
                         {doc.aadhaarLastFourDigits ? (
                           <span className="tabular-figures shrink-0 font-mono text-[11px] text-slate-500">
                             XXXX-{doc.aadhaarLastFourDigits}
@@ -333,7 +388,7 @@ export function DocumentVaultPanel({
                     {user?.role === "OWNER" ? (
                       <button
                         type="button"
-                        onClick={() => void handleDelete(doc)}
+                        onClick={() => setDocPendingDelete(doc)}
                         aria-label={`Delete ${doc.originalFileName}`}
                         title="Delete (Owner only)"
                         className="pressable flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-red-200 bg-[#fef2f2] text-[#dc2626]"
@@ -348,6 +403,21 @@ export function DocumentVaultPanel({
           </ul>
         )}
       </div>
+
+      <ConfirmDialog
+        isOpen={Boolean(docPendingDelete)}
+        onClose={() => setDocPendingDelete(null)}
+        onConfirm={handleConfirmDelete}
+        title="Delete KYC Document"
+        message={
+          docPendingDelete
+            ? `Permanently delete "${docPendingDelete.originalFileName}" from the private R2 vault? This cannot be undone.`
+            : ""
+        }
+        confirmLabel="Delete Document"
+        isDestructive
+        isLoading={isDeletingDoc}
+      />
     </section>
   );
 }

@@ -1,15 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Loader2, ShieldCheck } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/authSession";
 import { getSetupStatus, loginWithPassword, setupInitialOwner } from "@/lib/patrakoshApi";
+import { useFormAriaSync } from "@/lib/useFormAriaSync";
 
 export default function LoginPage() {
   const router = useRouter();
   const { user, setSession } = useAuth();
+  const formRef = useRef<HTMLFormElement>(null);
+  useFormAriaSync(formRef);
 
   const [checkingSetup, setCheckingSetup] = useState(true);
   const [ownerInitialized, setOwnerInitialized] = useState(true);
@@ -98,7 +101,7 @@ export default function LoginPage() {
             Connecting to Patrakosh API…
           </div>
         ) : (
-          <form onSubmit={handleSubmit} className="mt-5 space-y-4">
+          <form ref={formRef} onSubmit={handleSubmit} className="mt-5 space-y-4">
             <div>
               <h2 className="heading-tight text-base font-bold text-[var(--text-primary)]">
                 {ownerInitialized ? "Sign in to your agency" : "First-Time Agency Owner Setup"}
@@ -112,7 +115,7 @@ export default function LoginPage() {
 
             {!ownerInitialized ? (
               <>
-                <div>
+                <div className="field-group">
                   <label
                     htmlFor="owner-full-name"
                     className="block text-xs font-semibold text-[var(--text-primary)]"
@@ -128,20 +131,25 @@ export default function LoginPage() {
                     maxLength={120}
                     autoComplete="name"
                     enterKeyHint="next"
+                    data-error="owner-full-name-error"
                     placeholder="e.g. Rajesh Sharma"
                     className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
                   />
-                  <p className="field-error-msg">Enter your full name (at least 2 characters).</p>
+                  <p id="owner-full-name-error" className="field-error-msg">
+                    Enter your full name (at least 2 characters).
+                  </p>
                 </div>
 
-                <div>
+                <div className="field-group">
                   <label
                     htmlFor="owner-mobile"
                     className="block text-xs font-semibold text-[var(--text-primary)]"
                   >
                     Indian Mobile Number (optional)
                   </label>
-                  <span className="block text-[11px] text-slate-500">10-digit mobile number</span>
+                  <span id="owner-mobile-hint" className="block text-[11px] text-slate-500">
+                    10-digit mobile number
+                  </span>
                   <input
                     id="owner-mobile"
                     name="mobileNumber"
@@ -151,22 +159,28 @@ export default function LoginPage() {
                     maxLength={10}
                     autoComplete="tel-national"
                     enterKeyHint="next"
+                    aria-describedby="owner-mobile-hint"
+                    data-error="owner-mobile-error"
                     placeholder="9876543210"
                     className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
                   />
-                  <p className="field-error-msg">Enter a valid 10-digit Indian mobile number.</p>
+                  <p id="owner-mobile-error" className="field-error-msg">
+                    Enter a valid 10-digit Indian mobile number.
+                  </p>
                 </div>
               </>
             ) : null}
 
-            <div>
+            <div className="field-group">
               <label
                 htmlFor="auth-email"
                 className="block text-xs font-semibold text-[var(--text-primary)]"
               >
                 Email Address
               </label>
-              <span className="block text-[11px] text-slate-500">Format: name@agency.in</span>
+              <span id="auth-email-hint" className="block text-[11px] text-slate-500">
+                Format: name@agency.in
+              </span>
               <input
                 id="auth-email"
                 name="email"
@@ -176,13 +190,17 @@ export default function LoginPage() {
                 autoCapitalize="none"
                 autoComplete="username"
                 enterKeyHint="next"
+                aria-describedby="auth-email-hint"
+                data-error="auth-email-error"
                 placeholder="owner@agency.in"
                 className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
               />
-              <p className="field-error-msg">Enter a valid email address.</p>
+              <p id="auth-email-error" className="field-error-msg">
+                Enter a valid email address.
+              </p>
             </div>
 
-            <div>
+            <div className="field-group">
               <label
                 htmlFor="auth-password"
                 className="block text-xs font-semibold text-[var(--text-primary)]"
@@ -190,7 +208,7 @@ export default function LoginPage() {
                 Password
               </label>
               {!ownerInitialized ? (
-                <span className="block text-[11px] text-slate-500">
+                <span id="auth-password-hint" className="block text-[11px] text-slate-500">
                   Minimum 10 characters (hashed with strong Argon2id)
                 </span>
               ) : null}
@@ -204,6 +222,8 @@ export default function LoginPage() {
                   maxLength={128}
                   autoComplete={ownerInitialized ? "current-password" : "new-password"}
                   enterKeyHint="done"
+                  aria-describedby={!ownerInitialized ? "auth-password-hint" : undefined}
+                  data-error="auth-password-error"
                   placeholder={ownerInitialized ? "Enter password" : "At least 10 characters"}
                   className="min-h-11 w-full rounded-lg border border-slate-300 bg-white py-2 pl-3 pr-12 text-[var(--text-primary)]"
                 />
@@ -216,7 +236,7 @@ export default function LoginPage() {
                   {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                 </button>
               </div>
-              <p className="field-error-msg">
+              <p id="auth-password-error" className="field-error-msg">
                 {ownerInitialized
                   ? "Password is required."
                   : "Password must be at least 10 characters long."}

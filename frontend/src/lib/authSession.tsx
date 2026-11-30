@@ -1,7 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
-import { SESSION_STORAGE_KEY } from "./apiClient";
+import { toast } from "sonner";
+import { SESSION_STORAGE_KEY, UNAUTHORIZED_EVENT } from "./apiClient";
 import {
   fetchCurrentUser,
   logoutCurrentSession,
@@ -101,6 +102,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return () => {
       active = false;
+    };
+  }, [clearSession]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleUnauthorized = () => {
+      clearSession();
+      toast.error("Session expired — please sign in again", { id: "session-expired" });
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () => {
+      window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
     };
   }, [clearSession]);
 

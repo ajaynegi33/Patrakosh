@@ -77,6 +77,32 @@ func main() {
 	})
 
 	authStore := auth.NewStore(pool)
+	httpapi.SetTrustedProxyHeader(cfg.TrustedProxyHeader)
+
+	// Background daily cleanup of sessions expired or revoked >30 days ago.
+	go func() {
+		prune := func() {
+			pruneCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+			if deleted, pruneErr := authStore.PruneExpiredSessions(pruneCtx); pruneErr != nil {
+				logger.Warn("session prune failed", "error", pruneErr)
+			} else if deleted > 0 {
+				logger.Info("pruned expired sessions", "deleted", deleted)
+			}
+		}
+		prune()
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				prune()
+			}
+		}
+	}()
+
 	passwordHasher := auth.NewPasswordHasher()
 	authRateLimiter := httpapi.NewIPRateLimiter(10, 15*time.Minute)
 	authHandler := httpapi.NewAuthHandler(authStore, passwordHasher, cfg.SessionTTL, authRateLimiter, logger)
@@ -111,7 +137,7 @@ func main() {
 	corsMiddleware := httpapi.NewCORSMiddleware(cfg.AllowedOrigins)
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.ServerPort),
-		Handler:           corsMiddleware(mux),
+		Handler:           httpapi.SecurityHeadersMiddleware(corsMiddleware(mux)),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

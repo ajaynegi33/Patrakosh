@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/mail"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,11 +22,12 @@ var (
 
 // AuthHandler serves authentication, session management, and OWNER-only staff management routes.
 type AuthHandler struct {
-	store       *auth.Store
-	hasher      *auth.PasswordHasher
-	sessionTTL  time.Duration
-	rateLimiter *IPRateLimiter
-	logger      *slog.Logger
+	store        *auth.Store
+	hasher       *auth.PasswordHasher
+	sessionTTL   time.Duration
+	rateLimiter  *IPRateLimiter
+	emailLimiter *IPRateLimiter
+	logger       *slog.Logger
 }
 
 // NewAuthHandler constructs the AuthHandler with its required dependencies.
@@ -36,11 +39,12 @@ func NewAuthHandler(
 	logger *slog.Logger,
 ) *AuthHandler {
 	return &AuthHandler{
-		store:       store,
-		hasher:      hasher,
-		sessionTTL:  sessionTTL,
-		rateLimiter: rateLimiter,
-		logger:      logger,
+		store:        store,
+		hasher:       hasher,
+		sessionTTL:   sessionTTL,
+		rateLimiter:  rateLimiter,
+		emailLimiter: NewIPRateLimiter(10, 15*time.Minute),
+		logger:       logger,
 	}
 }
 
@@ -161,6 +165,16 @@ func (h *AuthHandler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	normalizedEmail := strings.ToLower(strings.TrimSpace(payload.Email))
 	if normalizedEmail == "" || payload.Password == "" {
 		writeError(w, http.StatusBadRequest, "email and password are required")
+		return
+	}
+
+	if allowed, retryAfter := h.emailLimiter.Allow(normalizedEmail); !allowed {
+		retrySeconds := int(math.Ceil(retryAfter.Seconds()))
+		if retrySeconds < 1 {
+			retrySeconds = 1
+		}
+		w.Header().Set("Retry-After", strconv.Itoa(retrySeconds))
+		writeError(w, http.StatusTooManyRequests, "too many login attempts for this account; please try again later")
 		return
 	}
 

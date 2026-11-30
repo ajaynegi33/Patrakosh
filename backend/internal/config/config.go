@@ -25,12 +25,13 @@ func (r R2Config) IsConfigured() bool {
 
 // ServerConfig holds validated runtime settings for the Patrakosh Go API.
 type ServerConfig struct {
-	AppEnvironment string
-	ServerPort     int
-	DatabaseURL    string
-	AllowedOrigins []string
-	SessionTTL     time.Duration
-	R2             R2Config
+	AppEnvironment     string
+	ServerPort         int
+	DatabaseURL        string
+	AllowedOrigins     []string
+	SessionTTL         time.Duration
+	TrustedProxyHeader string
+	R2                 R2Config
 }
 
 // Load reads configuration from environment variables, falling back to a local .env file if present.
@@ -63,6 +64,13 @@ func Load() (ServerConfig, error) {
 		return ServerConfig{}, fmt.Errorf("invalid SESSION_TTL_HOURS %q: must be between 1 and 720", sessionTTLHoursRaw)
 	}
 
+	trustedProxyHeader := strings.TrimSpace(os.Getenv("TRUSTED_PROXY_HEADER"))
+	switch trustedProxyHeader {
+	case "", "CF-Connecting-IP", "Fly-Client-IP", "X-Real-IP", "X-Forwarded-For":
+	default:
+		return ServerConfig{}, fmt.Errorf("unsupported TRUSTED_PROXY_HEADER %q", trustedProxyHeader)
+	}
+
 	r2Cfg := R2Config{
 		AccountID:       strings.TrimSpace(os.Getenv("R2_ACCOUNT_ID")),
 		BucketName:      strings.TrimSpace(os.Getenv("R2_BUCKET_NAME")),
@@ -75,12 +83,13 @@ func Load() (ServerConfig, error) {
 	}
 
 	return ServerConfig{
-		AppEnvironment: appEnvironment,
-		ServerPort:     serverPort,
-		DatabaseURL:    databaseURL,
-		AllowedOrigins: allowedOrigins,
-		SessionTTL:     time.Duration(sessionTTLHours) * time.Hour,
-		R2:             r2Cfg,
+		AppEnvironment:     appEnvironment,
+		ServerPort:         serverPort,
+		DatabaseURL:        databaseURL,
+		AllowedOrigins:     allowedOrigins,
+		SessionTTL:         time.Duration(sessionTTLHours) * time.Hour,
+		TrustedProxyHeader: trustedProxyHeader,
+		R2:                 r2Cfg,
 	}, nil
 }
 

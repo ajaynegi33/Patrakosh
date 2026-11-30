@@ -3,6 +3,7 @@ const API_BASE_URL = (
 ).replace(/\/+$/, "");
 
 const SESSION_STORAGE_KEY = "patrakosh_session_v1";
+const UNAUTHORIZED_EVENT = "patrakosh:unauthorized";
 
 export interface HealthStatusResponse {
   status: "ok" | "degraded";
@@ -60,10 +61,12 @@ export async function apiRequest<TResponse>(
     requestHeaders["Content-Type"] = "application/json";
   }
 
+  let sentAuthToken = false;
   if (!skipAuth) {
     const token = bearerToken ?? readStoredBearerToken();
     if (token) {
       requestHeaders.Authorization = `Bearer ${token}`;
+      sentAuthToken = true;
     }
   }
 
@@ -73,6 +76,11 @@ export async function apiRequest<TResponse>(
   });
 
   if (!response.ok) {
+    if (response.status === 401 && sentAuthToken && typeof window !== "undefined") {
+      window.localStorage.removeItem(SESSION_STORAGE_KEY);
+      window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+    }
+
     let errorMessage = `Request failed with status ${response.status}`;
     try {
       const errorPayload = (await response.json()) as { error?: string };
@@ -101,4 +109,4 @@ export function fetchBackendHealth(signal?: AbortSignal): Promise<HealthStatusRe
   });
 }
 
-export { SESSION_STORAGE_KEY };
+export { SESSION_STORAGE_KEY, UNAUTHORIZED_EVENT };
