@@ -211,7 +211,7 @@ function NewPolicyFormContent() {
 
       <form
         onSubmit={handleSubmit}
-        className="space-y-4 rounded-xl border border-[var(--border-subtle)] bg-white p-4 sm:p-5"
+        className="surface-card space-y-4 rounded-2xl p-4 sm:p-6"
       >
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
@@ -219,8 +219,8 @@ function NewPolicyFormContent() {
               Client *
             </label>
             {selectedClientId ? (
-              <div className="mt-1 flex min-h-11 items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50/60 px-3 py-2 text-xs">
-                <span className="min-w-0 truncate font-semibold text-[var(--brand-primary)]">
+              <div className="mt-1 flex min-h-11 items-center justify-between gap-2 rounded-xl border border-emerald-200 bg-[#ecfdf5]/70 px-3 py-2 text-xs">
+                <span className="min-w-0 truncate font-semibold text-[#047857]">
                   {selectedClientLabel || "Loading client…"}
                 </span>
                 <button
@@ -271,7 +271,7 @@ function NewPolicyFormContent() {
                           setSelectedClientId(c.id);
                           setSelectedClientLabel(`${c.fullName} (+91 ${c.mobileNumber})`);
                         }}
-                        className="flex w-full items-center justify-between gap-2 bg-white px-3 py-2 text-left text-xs hover:bg-blue-50/70"
+                        className="flex w-full items-center justify-between gap-2 bg-white px-3 py-2 text-left text-xs hover:bg-[#ecfdf5]/70"
                       >
                         <span className="truncate font-semibold text-[var(--text-primary)]">
                           {c.fullName}
@@ -557,7 +557,7 @@ function NewPolicyFormContent() {
           {isSaving ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
-            <CheckCircle2 className="h-4 w-4 text-amber-300" />
+            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
           )}
           Save Motor Policy
         </button>

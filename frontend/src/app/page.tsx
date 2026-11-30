@@ -225,60 +225,94 @@ function SplitDeskRenewalsWorkspace() {
     : "";
 
   return (
-    <div className="space-y-3">
-      {/* Slim Morning KPI Bar (Promoted Split Desk design) */}
-      <section
-        aria-label="Morning KPI summary"
-        className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-white px-3 py-2.5 sm:px-4"
-      >
-        <div className="flex flex-wrap items-center gap-3 sm:gap-5">
-          <div>
-            <span className="text-[11px] font-medium text-[var(--text-secondary)]">Urgent ≤7d</span>
-            <p className="tabular-figures text-base font-bold text-[#dc2626]">
-              {summary ? new Intl.NumberFormat("en-IN").format(summary.expiringIn7DaysCount) : "—"}
-            </p>
-          </div>
-          <div className="h-7 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
-          <div>
-            <span className="text-[11px] font-medium text-[var(--text-secondary)]">Break-in</span>
-            <p className="tabular-figures text-base font-bold text-[#b45309]">
-              {summary ? new Intl.NumberFormat("en-IN").format(summary.lapsedBreakInCount) : "—"}
-            </p>
-          </div>
-          <div className="h-7 w-px bg-[var(--border-subtle)]" aria-hidden="true" />
-          <div>
-            <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-              Month Pipeline
-            </span>
-            <p className="tabular-figures text-base font-bold text-[var(--brand-primary)]">
-              {summary ? formatINR(summary.currentMonthRenewalPipelineInr) : "—"}
-            </p>
-          </div>
-          <div className="hidden h-7 w-px bg-[var(--border-subtle)] sm:block" aria-hidden="true" />
-          <div className="hidden sm:block">
-            <span className="text-[11px] font-medium text-[var(--text-secondary)]">
-              Active Book
-            </span>
-            <p className="tabular-figures text-base font-bold text-[var(--text-primary)]">
-              {summary
-                ? `${new Intl.NumberFormat("en-IN").format(summary.activePolicies)} · ${pluralize(summary.totalClients, "client", "clients")}`
-                : "—"}
-            </p>
-          </div>
+    <div className="space-y-4">
+      {/* Page Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="heading-tight text-xl font-bold text-[var(--text-primary)] sm:text-2xl">
+            Renewals Desk
+          </h1>
+          <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+            Track expiring motor policies, send ₹0 WhatsApp reminders, and close 1-click renewals.
+          </p>
         </div>
 
         <Link
           href="/policies/new"
-          className="pressable inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-3 text-xs font-semibold text-white"
+          className="pressable inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white shadow-xs"
         >
-          <Plus className="h-4 w-4 text-amber-300" />
+          <Plus className="h-4 w-4 text-emerald-400" strokeWidth={2.2} />
           Add Policy
         </Link>
+      </div>
+
+      {/* Crafted 2x2 Mobile / 4-Column Desktop KPI Cards */}
+      <section
+        aria-label="Morning KPI summary"
+        className="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4"
+      >
+        <div className="surface-card rounded-2xl p-3.5 sm:p-4">
+          <div className="flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[#dc2626]" aria-hidden="true" />
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+              Urgent ≤7d
+            </span>
+          </div>
+          <p className="tabular-figures mt-2 text-2xl font-bold text-[var(--text-primary)]">
+            {summary ? new Intl.NumberFormat("en-IN").format(summary.expiringIn7DaysCount) : "—"}
+          </p>
+          <p className="mt-0.5 text-[11px] text-stone-500">Immediate action</p>
+        </div>
+
+        <div className="surface-card rounded-2xl p-3.5 sm:p-4">
+          <div className="flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[#ea580c]" aria-hidden="true" />
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+              Break-in
+            </span>
+          </div>
+          <p className="tabular-figures mt-2 text-2xl font-bold text-[var(--text-primary)]">
+            {summary ? new Intl.NumberFormat("en-IN").format(summary.lapsedBreakInCount) : "—"}
+          </p>
+          <p className="mt-0.5 text-[11px] text-stone-500">Needs inspection</p>
+        </div>
+
+        <div className="surface-card rounded-2xl p-3.5 sm:p-4">
+          <div className="flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[#059669]" aria-hidden="true" />
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+              Month Pipeline
+            </span>
+          </div>
+          <p className="tabular-figures mt-2 truncate text-xl font-bold text-[#047857] sm:text-2xl">
+            {summary ? formatINR(summary.currentMonthRenewalPipelineInr) : "—"}
+          </p>
+          <p className="mt-0.5 text-[11px] text-stone-500">Gross renewal value</p>
+        </div>
+
+        <div className="surface-card rounded-2xl p-3.5 sm:p-4">
+          <div className="flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-[#18181b]" aria-hidden="true" />
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-secondary)]">
+              Active Book
+            </span>
+          </div>
+          <p className="tabular-figures mt-2 text-2xl font-bold text-[var(--text-primary)]">
+            {summary ? new Intl.NumberFormat("en-IN").format(summary.activePolicies) : "—"}
+          </p>
+          <p className="tabular-figures mt-0.5 truncate text-[11px] text-stone-500">
+            {summary ? pluralize(summary.totalClients, "client", "clients") : "Loading…"}
+          </p>
+        </div>
       </section>
 
-      {/* Filter Rails (0ms tab switch) */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-1" role="tablist" aria-label="Expiry windows">
+      {/* Mobile-Native Filter Rails (Single-row swipeable tabs + clean search & category bar) */}
+      <div className="space-y-2.5 lg:flex lg:items-center lg:justify-between lg:gap-3 lg:space-y-0">
+        <div
+          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5"
+          role="tablist"
+          aria-label="Expiry windows"
+        >
           {EXPIRY_TABS.map((tab) => {
             const active = activeWindow === tab.key;
             return (
@@ -288,7 +322,7 @@ function SplitDeskRenewalsWorkspace() {
                 role="tab"
                 aria-selected={active}
                 onClick={() => setActiveWindow(tab.key)}
-                className={`pressable min-h-10 rounded-lg border px-2.5 text-xs font-semibold ${
+                className={`pressable min-h-10 shrink-0 whitespace-nowrap rounded-xl border px-3 text-xs font-semibold ${
                   active
                     ? "border-[var(--brand-primary)] bg-[var(--brand-primary)] text-white"
                     : "border-[var(--border-subtle)] bg-white text-[var(--text-secondary)]"
@@ -300,10 +334,10 @@ function SplitDeskRenewalsWorkspace() {
           })}
         </div>
 
-        <div className="flex flex-1 flex-wrap items-center justify-end gap-1.5">
-          <div className="relative min-w-[180px] flex-1 sm:max-w-[240px]">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center lg:justify-end">
+          <div className="relative w-full sm:w-56">
             <Search
-              className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400"
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400"
               aria-hidden="true"
             />
             <input
@@ -313,34 +347,37 @@ function SplitDeskRenewalsWorkspace() {
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Filter plate, name, mobile…"
               aria-label="Filter renewals queue"
-              className="min-h-10 w-full rounded-lg border border-[var(--border-subtle)] bg-white py-1.5 pl-8 pr-8 text-xs text-[var(--text-primary)] placeholder:text-slate-400"
+              className="min-h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-white py-2 pl-9 pr-9 text-sm text-[var(--text-primary)] placeholder:text-stone-400"
             />
             {searchInput ? (
               <button
                 type="button"
                 onClick={() => setSearchInput("")}
                 aria-label="Clear queue filter"
-                className="absolute right-1 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-slate-400 hover:text-slate-700"
+                className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-stone-400 hover:text-stone-700"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-4 w-4" />
               </button>
             ) : null}
           </div>
-          <select
-            aria-label="Filter by vehicle category"
-            value={activeCategory}
-            onChange={(e) => setActiveCategory(e.target.value as "" | VehicleCategory)}
-            className="min-h-10 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-[var(--text-primary)]"
-          >
-            {CATEGORY_FILTERS.map((cat) => (
-              <option key={cat.key || "all"} value={cat.key}>
-                {cat.label}
-              </option>
-            ))}
-          </select>
-          <span className="tabular-figures text-xs font-medium text-[var(--text-secondary)]">
-            {pluralize(totalCount, "policy", "policies")}
-          </span>
+
+          <div className="flex items-center justify-between gap-2 sm:justify-start">
+            <select
+              aria-label="Filter by vehicle category"
+              value={activeCategory}
+              onChange={(e) => setActiveCategory(e.target.value as "" | VehicleCategory)}
+              className="min-h-11 flex-1 rounded-xl border border-[var(--border-subtle)] bg-white px-3 text-sm font-medium text-[var(--text-primary)] sm:flex-none"
+            >
+              {CATEGORY_FILTERS.map((cat) => (
+                <option key={cat.key || "all"} value={cat.key}>
+                  {cat.label}
+                </option>
+              ))}
+            </select>
+            <span className="tabular-figures shrink-0 rounded-xl border border-[var(--border-subtle)] bg-white px-3 py-2.5 text-xs font-semibold text-[var(--text-secondary)]">
+              {pluralize(totalCount, "policy", "policies")}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -355,21 +392,21 @@ function SplitDeskRenewalsWorkspace() {
           action={
             <Link
               href="/policies/new"
-              className="pressable inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white"
+              className="pressable inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white"
             >
-              <Plus className="h-4 w-4 text-amber-300" />
+              <Plus className="h-4 w-4 text-emerald-400" />
               Add First Motor Policy
             </Link>
           }
         />
       ) : (
-        <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(360px,430px)] lg:items-start">
+        <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[minmax(0,1fr)_minmax(360px,430px)] lg:items-start">
           {/* Left Queue Rail */}
           <div className="space-y-2.5">
             <div
               role="list"
               aria-label="Renewal queue"
-              className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-white"
+              className="surface-card divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl"
             >
               {items.map((item) => {
                 const urgency = getUrgencyBadge(item);
@@ -379,8 +416,8 @@ function SplitDeskRenewalsWorkspace() {
                   <div
                     key={item.id}
                     role="listitem"
-                    className={`flex items-start justify-between gap-2.5 p-3 ${
-                      isSelected ? "bg-blue-50/70 ring-1 ring-inset ring-blue-200" : "bg-white"
+                    className={`flex items-start justify-between gap-2.5 p-3.5 ${
+                      isSelected ? "bg-[#ecfdf5]/75 ring-1 ring-inset ring-emerald-200" : "bg-white"
                     }`}
                   >
                     <button
@@ -473,7 +510,7 @@ function SplitDeskRenewalsWorkspace() {
           {selectedItem ? (
             <aside
               aria-label="Selected policy inspector"
-              className="hidden rounded-xl border border-[var(--border-subtle)] bg-white p-4 lg:sticky lg:top-16 lg:block"
+              className="surface-card hidden rounded-2xl p-4 lg:sticky lg:top-6 lg:block"
             >
               <div className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
                 <div className="min-w-0">
@@ -642,9 +679,9 @@ function SplitDeskRenewalsWorkspace() {
               <button
                 type="button"
                 onClick={() => setDialogPolicy(selectedItem)}
-                className="pressable mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white"
+                className="pressable mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white"
               >
-                <RefreshCw className="h-4 w-4 text-amber-300" />
+                <RefreshCw className="h-4 w-4 text-emerald-400" />
                 1-Click Renew ({formatINR(selectedItem.grossPremiumInr)})
               </button>
             </aside>

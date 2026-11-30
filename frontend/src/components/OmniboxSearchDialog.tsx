@@ -186,11 +186,14 @@ export function OmniboxSearchDialog({ isOpen, onClose }: OmniboxSearchDialogProp
                   <button
                     type="button"
                     onClick={() => navigateToMatch(match)}
-                    className={`flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left ${
-                      highlighted ? "bg-blue-50 text-[var(--brand-primary)]" : "text-[var(--text-primary)]"
+                    className={`flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left ${
+                      highlighted ? "bg-[#ecfdf5] text-[#047857]" : "text-[var(--text-primary)]"
                     }`}
                   >
-                    <Icon className="h-4 w-4 shrink-0 text-slate-500" aria-hidden="true" />
+                    <Icon
+                      className={`h-4 w-4 shrink-0 ${highlighted ? "text-[#059669]" : "text-stone-400"}`}
+                      aria-hidden="true"
+                    />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold">{match.title}</p>
                       <p className="truncate text-xs text-[var(--text-secondary)]">

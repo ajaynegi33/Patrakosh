@@ -82,9 +82,9 @@ function ClientsDirectoryContent() {
         <button
           type="button"
           onClick={() => setIsAddOpen(true)}
-          className="pressable inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-3.5 text-xs font-semibold text-white"
+          className="pressable inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white"
         >
-          <Plus className="h-4 w-4 text-amber-300" />
+          <Plus className="h-4 w-4 text-emerald-400" />
           Add Client
         </button>
       </div>
@@ -120,7 +120,7 @@ function ClientsDirectoryContent() {
         </div>
       ) : (
         <div className="space-y-2.5">
-          <div className="divide-y divide-[var(--border-subtle)] overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-white">
+          <div className="surface-card divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl">
             {items.map((client) => (
               <Link
                 key={client.id}

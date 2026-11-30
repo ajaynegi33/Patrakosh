@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { ArrowRight, CheckCircle2, Loader2, MessageCircle, ShieldCheck } from "lucide-react";
+import { ArrowRight, CheckCircle2, Loader2, MessageCircle, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { ModalDialog } from "@/components/ModalDialog";
 import {
@@ -339,7 +339,7 @@ export function QuickRenewDialog({
             Confirm 1-Click Renewal
           </button>
           <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
-            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[var(--brand-primary)]" />
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
             Auto-calculates next year (+1 yr − 1 day), carries SAOD TP expiry, and archives old
             policy.
           </p>

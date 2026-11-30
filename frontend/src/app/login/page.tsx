@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Loader2, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { PatrakoshLogo } from "@/components/PatrakoshLogo";
 import { useAuth } from "@/lib/authSession";
 import { getSetupStatus, loginWithPassword, setupInitialOwner } from "@/lib/patrakoshApi";
 import { useFormAriaSync } from "@/lib/useFormAriaSync";
@@ -16,6 +17,8 @@ export default function LoginPage() {
 
   const [checkingSetup, setCheckingSetup] = useState(true);
   const [ownerInitialized, setOwnerInitialized] = useState(true);
+  const [setupError, setSetupError] = useState<string | null>(null);
+  const [retryTick, setRetryTick] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -25,12 +28,20 @@ export default function LoginPage() {
       return;
     }
     let active = true;
+    setCheckingSetup(true);
+    setSetupError(null);
     getSetupStatus()
       .then((res) => {
         if (active) setOwnerInitialized(res.ownerInitialized);
       })
-      .catch(() => {
-        if (active) setOwnerInitialized(true);
+      .catch((err) => {
+        if (active) {
+          setSetupError(
+            err instanceof Error
+              ? err.message
+              : "Cannot reach Patrakosh API. Make sure the Go backend is running on port 8080 and ALLOWED_ORIGINS includes this URL.",
+          );
+        }
       })
       .finally(() => {
         if (active) setCheckingSetup(false);
@@ -38,7 +49,7 @@ export default function LoginPage() {
     return () => {
       active = false;
     };
-  }, [router, user]);
+  }, [retryTick, router, user]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -75,30 +86,39 @@ export default function LoginPage() {
     }
   };
 
+  const apiTarget = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080";
+  const currentOrigin = typeof window !== "undefined" ? window.location.origin : "";
+
   return (
     <div className="flex min-h-[100dvh] items-center justify-center bg-[var(--surface-canvas)] px-3 py-8">
-      <div className="w-full max-w-md rounded-2xl border border-[var(--border-subtle)] bg-white p-5 shadow-xs sm:p-6">
-        <div className="flex items-center gap-2.5">
-          <span
-            className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--brand-primary)] text-white"
-            aria-hidden="true"
-          >
-            <ShieldCheck className="h-5 w-5 text-amber-400" strokeWidth={1.75} />
-          </span>
-          <div>
-            <h1 className="heading-tight text-lg font-bold text-[var(--brand-primary)]">
-              Patrakosh
-            </h1>
-            <p className="text-xs text-[var(--text-secondary)]">
-              Motor Insurance Agency Workspace
-            </p>
-          </div>
-        </div>
+      <div className="surface-card w-full max-w-md rounded-2xl p-5 sm:p-7">
+        <PatrakoshLogo size="lg" showTagline />
 
         {checkingSetup ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-xs text-slate-500">
-            <Loader2 className="h-4 w-4 animate-spin" />
+          <div className="flex items-center justify-center gap-2 py-12 text-xs text-stone-500">
+            <Loader2 className="h-4 w-4 animate-spin text-[#059669]" />
             Connecting to Patrakosh API…
+          </div>
+        ) : setupError ? (
+          <div className="mt-5 space-y-3 rounded-xl border border-amber-200 bg-[#fffbeb] p-4 text-xs text-amber-950">
+            <p className="font-semibold">Cannot connect to Patrakosh API</p>
+            <p className="leading-relaxed text-amber-900">
+              {setupError} (target <span className="font-mono">{apiTarget}</span>
+              {currentOrigin ? (
+                <>
+                  {" "}
+                  from <span className="font-mono">{currentOrigin}</span>
+                </>
+              ) : null}
+              ). Confirm the Go backend is running (<span className="font-mono">go run ./cmd/server</span>).
+            </p>
+            <button
+              type="button"
+              onClick={() => setRetryTick((n) => n + 1)}
+              className="pressable inline-flex min-h-10 items-center justify-center rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white"
+            >
+              Retry Connection
+            </button>
           </div>
         ) : (
           <form ref={formRef} onSubmit={handleSubmit} className="mt-5 space-y-4">

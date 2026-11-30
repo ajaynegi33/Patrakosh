@@ -190,7 +190,7 @@ export function DocumentVaultPanel({
   };
 
   return (
-    <section className="rounded-xl border border-[var(--border-subtle)] bg-white p-3.5 sm:p-4">
+    <section className="surface-card rounded-2xl p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
         <div>
           <h2 className="heading-tight text-sm font-bold text-[var(--text-primary)]">{title}</h2>
@@ -264,7 +264,7 @@ export function DocumentVaultPanel({
             {isUploading ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Upload className="h-4 w-4 text-amber-300" />
+              <Upload className="h-4 w-4 text-emerald-400" />
             )}
             Upload Image / PDF
           </button>

@@ -1,17 +1,21 @@
 @import "tailwindcss";
 
 :root {
-  /* Patrakosh — Sovereign Trust Palette */
-  --brand-primary: #1e3a5f;
-  --brand-interactive: #2563eb;
-  --brand-accent: #d97706;
+  /* Patrakosh — Warm Paper & Deep Emerald Palette (Zero Dark Blue) */
+  --brand-primary: #18181b;
+  --brand-primary-hover: #27272a;
+  --brand-interactive: #047857;
+  --brand-accent: #059669;
+  --brand-accent-soft: #ecfdf5;
+  --brand-warm: #ea580c;
 
-  --surface-canvas: #f8fafc;
+  --surface-canvas: #f7f7f4;
   --surface-card: #ffffff;
-  --border-subtle: #e2e8f0;
+  --surface-muted: #f2f1ec;
+  --border-subtle: #e7e5e0;
 
-  --text-primary: #0f172a;
-  --text-secondary: #475569;
+  --text-primary: #18181b;
+  --text-secondary: #57534e;
 
   --status-active: #059669;
   --status-active-bg: #ecfdf5;
@@ -44,6 +48,7 @@ body {
   line-height: 1.5;
   background-color: var(--surface-canvas);
   color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
 }
 
 /* Prevent iOS Safari input auto-zoom without disabling pinch zoom */
@@ -51,6 +56,28 @@ input,
 textarea,
 select {
   font-size: 16px;
+}
+
+/* Global select normalization: keeps dropdown chevron cleanly inside every box across all OS/browsers */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 2.35rem !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2357534e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.7rem center;
+  background-size: 16px 16px;
+}
+
+select::-ms-expand {
+  display: none;
+}
+
+/* Crisp emerald focus-visible rings on form controls */
+:is(input, textarea, select):focus-visible {
+  outline: 2px solid rgba(5, 150, 105, 0.28);
+  outline-offset: 0px;
+  border-color: var(--brand-accent);
 }
 
 /* Validate only after user interaction (modern-web-guidance: validate-input-after-interaction) */
@@ -81,10 +108,28 @@ a,
   -webkit-touch-callout: none;
 }
 
-/* Bounded layout: 320px minimum to 1400px maximum, tight mobile padding */
+/* Elevated Warm Paper card surface */
+.surface-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
+}
+
+/* Smooth horizontal swipeable filter rail on mobile */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* Bounded content area: tight 10px mobile padding, airy desktop spacing */
 .patrakosh-container {
   width: 100%;
-  max-width: 1400px;
+  max-width: 1320px;
   margin-inline: auto;
   padding-inline: 10px;
 }
@@ -97,13 +142,13 @@ a,
 
 @media (min-width: 1024px) {
   .patrakosh-container {
-    padding-inline: 24px;
+    padding-inline: 28px;
   }
 }
 
 /* Typography utilities (Apple optical tracking + tabular financial figures) */
 .heading-tight {
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   line-height: 1.15;
 }
 
@@ -117,7 +162,7 @@ a,
 
 /* Instant pointer-down press feedback (GPU-only transform) */
 .pressable {
-  transition: transform 140ms var(--ease-out), background-color 140ms ease;
+  transition: transform 140ms var(--ease-out), background-color 140ms ease, border-color 140ms ease;
 }
 
 .pressable:active {
@@ -127,11 +172,17 @@ a,
 /* Gate hover effects so touch devices never get sticky hover */
 @media (hover: hover) and (pointer: fine) {
   .hover-card {
-    transition: border-color 150ms ease;
+    transition: border-color 150ms ease, background-color 150ms ease;
   }
 
   .hover-card:hover {
-    border-color: #cbd5e1;
+    border-color: #d6d3cd;
+    background-color: #fcfcfa;
+  }
+
+  .sidebar-link:hover {
+    background-color: #f4f3ef;
+    color: #18181b;
   }
 }
 
@@ -151,10 +202,10 @@ dialog.patrakosh-dialog:modal {
   margin: auto;
   padding: 0;
   border: 1px solid var(--border-subtle);
-  border-radius: 16px;
+  border-radius: 18px;
   background: var(--surface-card);
   color: var(--text-primary);
-  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.22);
+  box-shadow: 0 24px 56px rgba(24, 24, 27, 0.18);
   width: min(540px, calc(100vw - 20px));
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
@@ -173,7 +224,7 @@ dialog.patrakosh-dialog:modal {
 dialog.patrakosh-dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background-color: rgba(15, 23, 42, 0.48);
+  background-color: rgba(24, 24, 27, 0.44);
   backdrop-filter: blur(3px);
 }
 
@@ -214,14 +265,14 @@ dialog.patrakosh-dialog::backdrop {
   .ledger-table tr {
     margin-block-end: 10px;
     border: 1px solid var(--border-subtle);
-    border-radius: 12px;
+    border-radius: 14px;
     background: var(--surface-card);
     overflow: hidden;
   }
 
   .ledger-table tbody th {
     border-bottom: 1px solid var(--border-subtle);
-    background: #f8fafc;
+    background: var(--surface-canvas);
     padding: 10px 12px;
   }
 
@@ -231,7 +282,7 @@ dialog.patrakosh-dialog::backdrop {
     justify-content: space-between;
     gap: 10px;
     padding: 8px 12px;
-    border-bottom: 1px solid #f1f5f9;
+    border-bottom: 1px solid #f2f1ec;
   }
 
   .ledger-table tbody td:last-child {

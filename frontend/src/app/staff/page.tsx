@@ -129,9 +129,9 @@ function StaffAndAccountContent() {
 
       {/* Owner-Only Excel / CSV Migration & Export Shortcut */}
       {isOwner ? (
-        <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border-subtle)] bg-white p-4">
+        <section className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:p-5">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-[var(--brand-primary)]">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#ecfdf5] text-[#059669]">
               <FileSpreadsheet className="h-4 w-4" />
             </span>
             <div>
@@ -154,7 +154,7 @@ function StaffAndAccountContent() {
 
       {/* Owner-Only Staff Management */}
       {isOwner ? (
-        <section className="rounded-xl border border-[var(--border-subtle)] bg-white p-4">
+        <section className="surface-card rounded-2xl p-4 sm:p-5">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
             <div>
               <h2 className="heading-tight text-sm font-bold text-[var(--text-primary)]">
@@ -167,9 +167,9 @@ function StaffAndAccountContent() {
             <button
               type="button"
               onClick={() => setAddStaffOpen(true)}
-              className="pressable inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-3 text-xs font-semibold text-white"
+              className="pressable inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3.5 text-xs font-semibold text-white"
             >
-              <UserPlus className="h-4 w-4 text-amber-300" />
+              <UserPlus className="h-4 w-4 text-emerald-400" />
               Add Staff
             </button>
           </div>
@@ -230,7 +230,7 @@ function StaffAndAccountContent() {
       ) : null}
 
       {/* Password & Sessions Security */}
-      <section className="rounded-xl border border-[var(--border-subtle)] bg-white p-4">
+      <section className="surface-card rounded-2xl p-4 sm:p-5">
         <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] pb-3">
           <KeyRound className="h-4 w-4 text-[var(--brand-primary)]" />
           <h2 className="heading-tight text-sm font-bold text-[var(--text-primary)]">
@@ -287,7 +287,7 @@ function StaffAndAccountContent() {
               {isUpdatingPassword ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <ShieldCheck className="h-4 w-4 text-amber-300" />
+                <ShieldCheck className="h-4 w-4 text-emerald-400" />
               )}
               Update Password
             </button>

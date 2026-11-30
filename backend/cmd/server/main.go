@@ -134,7 +134,7 @@ func main() {
 	documentHandler := httpapi.NewDocumentHandler(documentStore, r2Client, uploadTokenSigner, authStore, authStore, logger)
 	documentHandler.RegisterRoutes(mux)
 
-	corsMiddleware := httpapi.NewCORSMiddleware(cfg.AllowedOrigins)
+	corsMiddleware := httpapi.NewCORSMiddlewareWithOptions(cfg.AllowedOrigins, cfg.AppEnvironment == "development")
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.ServerPort),
 		Handler:           httpapi.SecurityHeadersMiddleware(corsMiddleware(mux)),

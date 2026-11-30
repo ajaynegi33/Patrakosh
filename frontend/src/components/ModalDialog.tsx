@@ -72,18 +72,18 @@ export function ModalDialog({
       className="patrakosh-dialog"
       style={{ width: `min(${maxWidth}px, calc(100vw - 20px))` }}
     >
-      <div className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-4">
+      <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
         <div className="min-w-0">
-          <h2 id={titleId} className="heading-tight text-base font-bold text-slate-900">
+          <h2 id={titleId} className="heading-tight text-base font-bold text-[var(--text-primary)]">
             {title}
           </h2>
-          {subtitle ? <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p> : null}
+          {subtitle ? <p className="mt-0.5 text-xs text-[var(--text-secondary)]">{subtitle}</p> : null}
         </div>
         <button
           type="button"
           onClick={onClose}
           aria-label={`Close ${title}`}
-          className="pressable inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+          className="pressable inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-stone-500 hover:bg-stone-100"
         >
           <X className="h-4 w-4" strokeWidth={1.75} />
         </button>
@@ -136,8 +136,8 @@ export function ConfirmDialog({
             type="button"
             disabled={isLoading}
             onClick={() => void onConfirm()}
-            className={`pressable inline-flex h-11 items-center gap-2 rounded-lg px-4 text-sm font-semibold text-white disabled:opacity-60 ${
-              isDestructive ? "bg-red-600 hover:bg-red-700" : "bg-[#1e3a5f] hover:bg-[#172d4b]"
+            className={`pressable inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-60 ${
+              isDestructive ? "bg-red-600 hover:bg-red-700" : "bg-[#18181b] hover:bg-[#27272a]"
             }`}
           >
             {isLoading ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} /> : null}

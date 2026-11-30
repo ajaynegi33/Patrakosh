@@ -12,7 +12,7 @@ export function EmptyRenewalsState({
   action,
 }: EmptyRenewalsStateProps) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-white px-4 py-10 text-center">
+    <div className="surface-card flex flex-col items-center justify-center rounded-2xl px-4 py-12 text-center">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         src="/illustrations/empty-caught-up.svg"
