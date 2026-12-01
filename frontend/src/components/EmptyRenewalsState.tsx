@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { CrayonIllustration } from "./CrayonIllustration";
 
 interface EmptyRenewalsStateProps {
   title?: string;
@@ -13,14 +14,7 @@ export function EmptyRenewalsState({
 }: EmptyRenewalsStateProps) {
   return (
     <div className="surface-card flex flex-col items-center justify-center rounded-2xl px-4 py-12 text-center">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src="/illustrations/empty-caught-up.svg"
-        alt="All motor insurance renewals caught up"
-        width={120}
-        height={120}
-        className="h-28 w-28 shrink-0 object-contain"
-      />
+      <CrayonIllustration name="empty-caught-up" size={104} />
       <h3 className="heading-tight mt-3 text-base font-semibold text-[var(--text-primary)]">
         {title}
       </h3>

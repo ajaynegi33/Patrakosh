@@ -2,9 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CarFront, ChevronRight, Phone, Plus, Search, Users } from "lucide-react";
+import { CarFront, ChevronRight, Phone, Plus, Search } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { CrayonIllustration } from "@/components/CrayonIllustration";
 import { HumanAvatar } from "@/components/HumanAvatar";
 import { ClientsListSkeleton, PremiumSpinner } from "@/components/LoadingPrimitives";
 import { ModalDialog } from "@/components/ModalDialog";
@@ -110,12 +111,36 @@ function ClientsDirectoryContent() {
       {isLoading ? (
         <ClientsListSkeleton />
       ) : items.length === 0 ? (
-        <div className="flex flex-col items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-white px-4 py-12 text-center">
-          <Users className="h-9 w-9 text-slate-300" strokeWidth={1.5} />
-          <p className="mt-2 text-sm font-semibold text-[var(--text-primary)]">No clients found</p>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Add your first motor client to start tracking vehicles, renewals, and R2 KYC documents.
+        <div className="surface-card flex flex-col items-center justify-center rounded-2xl px-4 py-12 text-center">
+          <CrayonIllustration name="empty-clients" size={96} />
+          <p className="heading-tight mt-3 text-base font-semibold text-[var(--text-primary)]">
+            {searchQuery.trim() ? "No matching clients" : "No clients in your ledger yet"}
           </p>
+          <p className="prose-cap mt-1 text-xs text-[var(--text-secondary)]">
+            {searchQuery.trim()
+              ? `No clients matched "${searchQuery.trim()}". Try a different name, phone number, or city.`
+              : "Add your first motor client to start tracking vehicles, renewals, and R2 KYC documents."}
+          </p>
+          <div className="mt-4">
+            {searchQuery.trim() ? (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                className="pressable inline-flex min-h-10 items-center rounded-xl border border-[var(--border-subtle)] bg-white px-4 text-xs font-semibold text-[var(--text-primary)]"
+              >
+                Clear search
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setIsAddOpen(true)}
+                className="pressable btn-primary-hover inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+              >
+                <Plus className="h-4 w-4" strokeWidth={2.2} />
+                Add First Client
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="space-y-2.5">

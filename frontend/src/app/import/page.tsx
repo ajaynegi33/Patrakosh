@@ -3,15 +3,14 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle,
   ArrowLeft,
   CheckCircle2,
   Download,
-  FileSpreadsheet,
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { CrayonIllustration } from "@/components/CrayonIllustration";
 import { PremiumSpinner } from "@/components/LoadingPrimitives";
 import { useAuth } from "@/lib/authSession";
 import {
@@ -56,12 +55,12 @@ function ImportExportContent() {
 
   if (user?.role !== "OWNER") {
     return (
-      <div className="mx-auto max-w-xl rounded-xl border border-[var(--border-subtle)] bg-white p-6 text-center">
-        <AlertTriangle className="mx-auto h-8 w-8 text-[#d97706]" />
-        <h1 className="heading-tight mt-2 text-base font-bold text-[var(--text-primary)]">
+      <div className="surface-card mx-auto flex max-w-xl flex-col items-center rounded-2xl p-6 text-center sm:p-8">
+        <CrayonIllustration name="spot-owner-lock" size={88} />
+        <h1 className="heading-tight mt-3 text-base font-bold text-[var(--text-primary)]">
           Owner Access Only
         </h1>
-        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+        <p className="prose-cap mt-1 text-xs text-[var(--text-secondary)]">
           Bulk CSV import and export are restricted to the Agency Owner to protect client records.
         </p>
         <Link
@@ -171,10 +170,8 @@ function ImportExportContent() {
       {/* Step 1 & 2 Controls */}
       <section className="surface-card rounded-2xl p-4 sm:p-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#ecfdf5] text-[#059669]">
-              <FileSpreadsheet className="h-5 w-5" strokeWidth={1.75} />
-            </span>
+          <div className="flex items-center gap-3">
+            <CrayonIllustration name="spot-csv-import" size={56} />
             <div>
               <h2 className="text-sm font-bold text-[var(--text-primary)]">
                 Import Motor Policies from Excel CSV

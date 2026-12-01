@@ -11,6 +11,7 @@ import {
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
+import { CrayonIllustration } from "@/components/CrayonIllustration";
 import { DocumentListSkeleton, PremiumSpinner } from "@/components/LoadingPrimitives";
 import { ConfirmDialog } from "@/components/ModalDialog";
 import { useAuth } from "@/lib/authSession";
@@ -312,9 +313,15 @@ export function DocumentVaultPanel({
         {isLoading ? (
           <DocumentListSkeleton />
         ) : documents.length === 0 ? (
-          <p className="py-5 text-center text-xs text-slate-500">
-            No documents uploaded yet. Add RC, PAN, Previous Policy PDF, or Masked Aadhaar above.
-          </p>
+          <div className="flex flex-col items-center justify-center py-7 text-center">
+            <CrayonIllustration name="empty-vault" size={88} />
+            <p className="heading-tight mt-2.5 text-sm font-semibold text-[var(--text-primary)]">
+              No documents uploaded yet
+            </p>
+            <p className="prose-cap mt-1 text-xs text-[var(--text-secondary)]">
+              Add RC, PAN, Previous Policy PDF, or Masked Aadhaar above.
+            </p>
+          </div>
         ) : (
           <ul className="divide-y divide-[var(--border-subtle)]">
             {documents.map((doc) => {

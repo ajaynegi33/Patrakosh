@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
-  CarFront,
   FileClock,
   MessageCircle,
   Pencil,
@@ -15,6 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { CrayonIllustration } from "@/components/CrayonIllustration";
 import { DocumentVaultPanel } from "@/components/DocumentVaultPanel";
 import { HumanAvatar } from "@/components/HumanAvatar";
 import {
@@ -246,10 +246,13 @@ function ClientDetailViewContent() {
         </div>
 
         {client.vehicles.length === 0 ? (
-          <div className="py-8 text-center">
-            <CarFront className="mx-auto h-8 w-8 text-slate-300" strokeWidth={1.5} />
-            <p className="mt-2 text-xs text-slate-500">
-              No vehicles added yet. Add a 2W, Private Car, or Commercial vehicle above.
+          <div className="flex flex-col items-center justify-center py-8 text-center">
+            <CrayonIllustration name="empty-vehicles" size={96} />
+            <p className="heading-tight mt-2.5 text-sm font-semibold text-[var(--text-primary)]">
+              No vehicles yet
+            </p>
+            <p className="prose-cap mt-1 text-xs text-[var(--text-secondary)]">
+              Add a 2W, Private Car, or Commercial vehicle above to start issuing policies.
             </p>
           </div>
         ) : (
