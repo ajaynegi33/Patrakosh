@@ -6,12 +6,12 @@ import {
   ExternalLink,
   FileText,
   Image as ImageIcon,
-  Loader2,
   ShieldAlert,
   Trash2,
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
+import { DocumentListSkeleton, PremiumSpinner } from "@/components/LoadingPrimitives";
 import { ConfirmDialog } from "@/components/ModalDialog";
 import { useAuth } from "@/lib/authSession";
 import { formatCompactBytes, prepareDocumentForUpload } from "@/lib/documentCompression";
@@ -262,7 +262,7 @@ export function DocumentVaultPanel({
             className="pressable btn-primary-hover inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
           >
             {isUploading ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <PremiumSpinner className="h-4 w-4" />
             ) : (
               <Upload className="h-4 w-4" />
             )}
@@ -310,7 +310,7 @@ export function DocumentVaultPanel({
       {/* Stored documents list */}
       <div className="mt-3">
         {isLoading ? (
-          <p className="py-4 text-center text-xs text-slate-500">Loading documents…</p>
+          <DocumentListSkeleton />
         ) : documents.length === 0 ? (
           <p className="py-5 text-center text-xs text-slate-500">
             No documents uploaded yet. Add RC, PAN, Previous Policy PDF, or Masked Aadhaar above.

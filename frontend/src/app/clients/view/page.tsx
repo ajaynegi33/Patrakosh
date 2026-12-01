@@ -7,7 +7,6 @@ import {
   ArrowLeft,
   CarFront,
   FileClock,
-  Loader2,
   MessageCircle,
   Pencil,
   Phone,
@@ -18,6 +17,11 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { DocumentVaultPanel } from "@/components/DocumentVaultPanel";
 import { HumanAvatar } from "@/components/HumanAvatar";
+import {
+  ClientDetailSkeleton,
+  PolicyHistorySkeleton,
+  PremiumSpinner,
+} from "@/components/LoadingPrimitives";
 import { ConfirmDialog, ModalDialog } from "@/components/ModalDialog";
 import { useAuth } from "@/lib/authSession";
 import {
@@ -48,13 +52,7 @@ import {
 export default function ClientDetailViewPage() {
   return (
     <AppShell>
-      <Suspense
-        fallback={
-          <div className="flex items-center justify-center py-16 text-xs text-slate-500">
-            Loading client profile…
-          </div>
-        }
-      >
+      <Suspense fallback={<ClientDetailSkeleton />}>
         <ClientDetailViewContent />
       </Suspense>
     </AppShell>
@@ -135,12 +133,7 @@ function ClientDetailViewContent() {
   };
 
   if (isLoading) {
-    return (
-      <div className="flex items-center justify-center gap-2 py-16 text-xs text-slate-500">
-        <Loader2 className="h-4 w-4 animate-spin" />
-        Loading Client 360°…
-      </div>
-    );
+    return <ClientDetailSkeleton />;
   }
 
   if (!client) {
@@ -572,7 +565,7 @@ function EditClientDialog({
           disabled={isSaving}
           className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
         >
-          {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {isSaving ? <PremiumSpinner className="h-4 w-4" /> : null}
           Save Changes
         </button>
       </form>
@@ -766,7 +759,7 @@ function AddVehicleDialog({
           disabled={isSaving}
           className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
         >
-          {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {isSaving ? <PremiumSpinner className="h-4 w-4" /> : null}
           Save Vehicle
         </button>
       </form>
@@ -980,7 +973,7 @@ function EditVehicleDialog({
           disabled={isSaving}
           className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
         >
-          {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {isSaving ? <PremiumSpinner className="h-4 w-4" /> : null}
           Save Vehicle Changes
         </button>
       </form>
@@ -1304,17 +1297,14 @@ function VehiclePoliciesDialog({
                 disabled={isSavingPolicy}
                 className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white disabled:opacity-60"
               >
-                {isSavingPolicy ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {isSavingPolicy ? <PremiumSpinner className="h-4 w-4" /> : null}
                 Save Policy Corrections
               </button>
             </form>
           ) : null}
 
           {isLoading ? (
-            <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
-              <Loader2 className="h-4 w-4 animate-spin" />
-              Loading policy history…
-            </div>
+            <PolicyHistorySkeleton />
           ) : policies.length === 0 ? (
             <p className="py-6 text-center text-xs text-slate-500">
               No policies recorded for this vehicle yet.

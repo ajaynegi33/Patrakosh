@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CarFront, ChevronRight, Loader2, Phone, Plus, Search, Users } from "lucide-react";
+import { CarFront, ChevronRight, Phone, Plus, Search, Users } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { HumanAvatar } from "@/components/HumanAvatar";
+import { ClientsListSkeleton, PremiumSpinner } from "@/components/LoadingPrimitives";
 import { ModalDialog } from "@/components/ModalDialog";
 import { pluralize } from "@/lib/indianFormat";
 import { createClient, listClients, type ClientListItem } from "@/lib/patrakoshApi";
@@ -107,10 +108,7 @@ function ClientsDirectoryContent() {
       </div>
 
       {isLoading ? (
-        <div className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white py-14 text-xs text-slate-500">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Loading clients…
-        </div>
+        <ClientsListSkeleton />
       ) : items.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-white px-4 py-12 text-center">
           <Users className="h-9 w-9 text-slate-300" strokeWidth={1.5} />
@@ -172,7 +170,7 @@ function ClientsDirectoryContent() {
               onClick={() => void handleLoadMore()}
               className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white text-xs font-semibold text-[var(--brand-primary)]"
             >
-              {isLoadingMore ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {isLoadingMore ? <PremiumSpinner className="h-4 w-4" /> : null}
               Load more clients
             </button>
           ) : null}
@@ -338,7 +336,7 @@ function AddClientDialog({
           disabled={isSaving}
           className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
         >
-          {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {isSaving ? <PremiumSpinner className="h-4 w-4" /> : null}
           Save Client
         </button>
       </form>

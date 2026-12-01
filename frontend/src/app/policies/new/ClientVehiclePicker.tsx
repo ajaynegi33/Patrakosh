@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { CarFront, Check, Loader2, Plus, Search, UserPlus, X } from "lucide-react";
+import { CarFront, Check, Plus, Search, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
 import { HumanAvatar } from "@/components/HumanAvatar";
+import { PremiumSpinner, ShimmerBox } from "@/components/LoadingPrimitives";
 import { ModalDialog } from "@/components/ModalDialog";
 import {
   formatCategoryLabel,
@@ -308,9 +309,16 @@ export function ClientVehiclePicker({
                 className="absolute inset-x-0 top-[calc(100%+6px)] z-30 max-h-60 overflow-y-auto overscroll-contain rounded-xl border border-[var(--border-subtle)] bg-white p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.09)]"
               >
                 {isSearchingClients ? (
-                  <div className="flex items-center gap-2 px-3 py-3 text-xs text-zinc-500">
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Searching clients…
+                  <div className="space-y-1.5 p-1.5">
+                    {Array.from({ length: 3 }).map((_, idx) => (
+                      <div key={idx} className="flex items-center gap-2.5 px-2 py-1.5">
+                        <ShimmerBox className="h-8 w-8 rounded-full" />
+                        <div className="flex-1 space-y-1.5">
+                          <ShimmerBox className="h-3.5 w-32" />
+                          <ShimmerBox className="h-3 w-24" />
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 ) : clientResults.length === 0 ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 text-xs text-zinc-600">
@@ -405,10 +413,11 @@ export function ClientVehiclePicker({
           <div
             role="status"
             aria-busy="true"
+            aria-label="Loading vehicles"
             className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2"
           >
-            <div className="h-16 animate-pulse rounded-xl bg-zinc-100" />
-            <div className="h-16 animate-pulse rounded-xl bg-zinc-100" />
+            <ShimmerBox className="h-16 rounded-xl" />
+            <ShimmerBox className="h-16 rounded-xl" />
           </div>
         ) : vehicles.length === 0 ? (
           <div className="mt-1.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-zinc-300 bg-[var(--surface-canvas)] px-3 py-2.5">
@@ -635,7 +644,7 @@ export function QuickAddClientModal({
           disabled={isSaving}
           className="pressable btn-primary-hover inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
         >
-          {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {isSaving ? <PremiumSpinner className="h-4 w-4" /> : null}
           Save client
         </button>
       </form>
@@ -798,7 +807,7 @@ export function QuickAddVehicleModal({
           disabled={isSaving}
           className="pressable btn-primary-hover inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
         >
-          {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {isSaving ? <PremiumSpinner className="h-4 w-4" /> : null}
           Save vehicle
         </button>
       </form>

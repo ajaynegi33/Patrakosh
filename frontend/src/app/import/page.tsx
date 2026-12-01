@@ -8,11 +8,11 @@ import {
   CheckCircle2,
   Download,
   FileSpreadsheet,
-  Loader2,
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { PremiumSpinner } from "@/components/LoadingPrimitives";
 import { useAuth } from "@/lib/authSession";
 import {
   formatCategoryLabel,
@@ -210,7 +210,7 @@ function ImportExportContent() {
               className="pressable btn-primary-hover inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
             >
               {isPreviewing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <PremiumSpinner className="h-4 w-4" />
               ) : (
                 <Upload className="h-4 w-4" />
               )}
@@ -244,7 +244,7 @@ function ImportExportContent() {
               className="pressable inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#059669] px-4 text-xs font-semibold text-white disabled:opacity-50"
             >
               {isCommitting ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <PremiumSpinner className="h-4 w-4" />
               ) : (
                 <CheckCircle2 className="h-4 w-4" />
               )}
@@ -344,7 +344,7 @@ function ImportExportContent() {
           onClick={() => void handleExportCSV()}
           className="pressable inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--brand-primary)] bg-white px-4 text-xs font-semibold text-[var(--brand-primary)] disabled:opacity-60"
         >
-          {isExporting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+          {isExporting ? <PremiumSpinner className="h-4 w-4" /> : <Download className="h-4 w-4" />}
           Export Renewals CSV
         </button>
       </section>

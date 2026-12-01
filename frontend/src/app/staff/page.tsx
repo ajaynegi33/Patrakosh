@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { FileSpreadsheet, KeyRound, Loader2, LogOut, ShieldCheck, UserPlus } from "lucide-react";
+import { FileSpreadsheet, KeyRound, LogOut, ShieldCheck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { HumanAvatar } from "@/components/HumanAvatar";
+import { PremiumSpinner, StaffListSkeleton } from "@/components/LoadingPrimitives";
 import { ConfirmDialog, ModalDialog } from "@/components/ModalDialog";
 import { useAuth } from "@/lib/authSession";
 import {
@@ -176,7 +177,7 @@ function StaffAndAccountContent() {
           </div>
 
           {isLoadingStaff ? (
-            <p className="py-6 text-center text-xs text-slate-500">Loading staff list…</p>
+            <StaffListSkeleton />
           ) : (
             <ul className="divide-y divide-[var(--border-subtle)]">
               {staffList.map((member) => {
@@ -289,7 +290,7 @@ function StaffAndAccountContent() {
               className="pressable btn-primary-hover inline-flex min-h-10 items-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
             >
               {isUpdatingPassword ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <PremiumSpinner className="h-4 w-4" />
               ) : (
                 <ShieldCheck className="h-4 w-4" />
               )}
@@ -469,7 +470,7 @@ function AddStaffDialog({
           disabled={isSaving}
           className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
         >
-          {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          {isSaving ? <PremiumSpinner className="h-4 w-4" /> : null}
           Create Staff Account
         </button>
       </form>

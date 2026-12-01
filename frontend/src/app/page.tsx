@@ -7,7 +7,6 @@ import {
   Check,
   ChevronRight,
   ExternalLink,
-  Loader2,
   MessageCircle,
   Phone,
   Plus,
@@ -19,6 +18,11 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { EmptyRenewalsState } from "@/components/EmptyRenewalsState";
 import { HumanAvatar } from "@/components/HumanAvatar";
+import {
+  PremiumSpinner,
+  RenewalsDeskSkeleton,
+  ShimmerBox,
+} from "@/components/LoadingPrimitives";
 import { QuickRenewDialog } from "@/components/QuickRenewDialog";
 import {
   buildWhatsAppReminderText,
@@ -259,9 +263,13 @@ function SplitDeskRenewalsWorkspace() {
               Urgent ≤7d
             </span>
           </div>
-          <p className="tabular-figures mt-2 text-2xl font-bold text-[var(--text-primary)]">
-            {summary ? new Intl.NumberFormat("en-IN").format(summary.expiringIn7DaysCount) : "—"}
-          </p>
+          {summary ? (
+            <p className="tabular-figures mt-2 text-2xl font-bold text-[var(--text-primary)]">
+              {new Intl.NumberFormat("en-IN").format(summary.expiringIn7DaysCount)}
+            </p>
+          ) : (
+            <ShimmerBox className="mt-2.5 h-7 w-14" />
+          )}
           <p className="mt-0.5 text-[11px] text-stone-500">Immediate action</p>
         </div>
 
@@ -272,9 +280,13 @@ function SplitDeskRenewalsWorkspace() {
               Break-in
             </span>
           </div>
-          <p className="tabular-figures mt-2 text-2xl font-bold text-[var(--text-primary)]">
-            {summary ? new Intl.NumberFormat("en-IN").format(summary.lapsedBreakInCount) : "—"}
-          </p>
+          {summary ? (
+            <p className="tabular-figures mt-2 text-2xl font-bold text-[var(--text-primary)]">
+              {new Intl.NumberFormat("en-IN").format(summary.lapsedBreakInCount)}
+            </p>
+          ) : (
+            <ShimmerBox className="mt-2.5 h-7 w-14" />
+          )}
           <p className="mt-0.5 text-[11px] text-stone-500">Needs inspection</p>
         </div>
 
@@ -285,9 +297,13 @@ function SplitDeskRenewalsWorkspace() {
               Month Pipeline
             </span>
           </div>
-          <p className="tabular-figures mt-2 truncate text-xl font-bold text-[#047857] sm:text-2xl">
-            {summary ? formatINR(summary.currentMonthRenewalPipelineInr) : "—"}
-          </p>
+          {summary ? (
+            <p className="tabular-figures mt-2 truncate text-xl font-bold text-[#047857] sm:text-2xl">
+              {formatINR(summary.currentMonthRenewalPipelineInr)}
+            </p>
+          ) : (
+            <ShimmerBox className="mt-2.5 h-7 w-24" />
+          )}
           <p className="mt-0.5 text-[11px] text-stone-500">Gross renewal value</p>
         </div>
 
@@ -298,12 +314,21 @@ function SplitDeskRenewalsWorkspace() {
               Active Book
             </span>
           </div>
-          <p className="tabular-figures mt-2 text-2xl font-bold text-[var(--text-primary)]">
-            {summary ? new Intl.NumberFormat("en-IN").format(summary.activePolicies) : "—"}
-          </p>
-          <p className="tabular-figures mt-0.5 truncate text-[11px] text-stone-500">
-            {summary ? pluralize(summary.totalClients, "client", "clients") : "Loading…"}
-          </p>
+          {summary ? (
+            <>
+              <p className="tabular-figures mt-2 text-2xl font-bold text-[var(--text-primary)]">
+                {new Intl.NumberFormat("en-IN").format(summary.activePolicies)}
+              </p>
+              <p className="tabular-figures mt-0.5 truncate text-[11px] text-stone-500">
+                {pluralize(summary.totalClients, "client", "clients")}
+              </p>
+            </>
+          ) : (
+            <>
+              <ShimmerBox className="mt-2.5 h-7 w-14" />
+              <ShimmerBox className="mt-1.5 h-3.5 w-16" />
+            </>
+          )}
         </div>
       </section>
 
@@ -384,10 +409,7 @@ function SplitDeskRenewalsWorkspace() {
 
       {/* Main Split Desk Area */}
       {isLoading ? (
-        <div className="flex items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white py-16 text-xs text-slate-500">
-          <Loader2 className="h-4 w-4 animate-spin" />
-          Loading renewals queue…
-        </div>
+        <RenewalsDeskSkeleton />
       ) : items.length === 0 ? (
         <EmptyRenewalsState
           action={
@@ -501,7 +523,7 @@ function SplitDeskRenewalsWorkspace() {
                 onClick={() => void handleLoadMore()}
                 className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white text-xs font-semibold text-[var(--brand-primary)]"
               >
-                {isLoadingMore ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                {isLoadingMore ? <PremiumSpinner className="h-4 w-4" /> : null}
                 Load more renewals
               </button>
             ) : null}

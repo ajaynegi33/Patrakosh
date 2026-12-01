@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Loader2 } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
+import { LoginFormSkeleton, PremiumSpinner } from "@/components/LoadingPrimitives";
 import { PatrakoshLogo } from "@/components/PatrakoshLogo";
 import { useAuth } from "@/lib/authSession";
 import { getSetupStatus, loginWithPassword, setupInitialOwner } from "@/lib/patrakoshApi";
@@ -95,10 +96,7 @@ export default function LoginPage() {
         <PatrakoshLogo size="lg" showTagline />
 
         {checkingSetup ? (
-          <div className="flex items-center justify-center gap-2 py-12 text-xs text-stone-500">
-            <Loader2 className="h-4 w-4 animate-spin text-[#059669]" />
-            Connecting to Patrakosh API…
-          </div>
+          <LoginFormSkeleton />
         ) : setupError ? (
           <div className="mt-5 space-y-3 rounded-xl border border-amber-200 bg-[#fffbeb] p-4 text-xs text-amber-950">
             <p className="font-semibold">Cannot connect to Patrakosh API</p>
@@ -268,7 +266,7 @@ export default function LoginPage() {
               disabled={isSubmitting}
               className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
             >
-              {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {isSubmitting ? <PremiumSpinner className="h-4 w-4" /> : null}
               {ownerInitialized ? "Sign In to Patrakosh" : "Create Owner Account"}
             </button>
           </form>

@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/lib/authSession";
 import { HumanAvatar } from "./HumanAvatar";
+import { WorkspaceBootScreen } from "./LoadingPrimitives";
 import { OmniboxSearchDialog } from "./OmniboxSearchDialog";
 import { PatrakoshLogo } from "./PatrakoshLogo";
 
@@ -82,14 +83,7 @@ export function AppShell({ children }: AppShellProps) {
   };
 
   if (isLoading || !user) {
-    return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-[var(--surface-canvas)] px-4">
-        <div className="flex flex-col items-center gap-3 text-sm font-medium text-[var(--text-secondary)]">
-          <PatrakoshLogo size="md" />
-          <span className="text-xs text-stone-500">Opening workspace…</span>
-        </div>
-      </div>
-    );
+    return <WorkspaceBootScreen />;
   }
 
   const isOwner = user.role === "OWNER";

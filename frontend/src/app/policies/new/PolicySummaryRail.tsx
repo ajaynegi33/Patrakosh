@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowRight, CheckCircle2, Circle, Loader2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, Circle } from "lucide-react";
+import { PremiumSpinner } from "@/components/LoadingPrimitives";
 import {
   formatIndianDate,
   formatINR,
@@ -222,7 +223,7 @@ export function PolicySummaryRail({
           className="pressable btn-primary-hover mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
         >
           {isSaving ? (
-            <Loader2 className="h-4 w-4 animate-spin" />
+            <PremiumSpinner className="h-4 w-4" />
           ) : (
             <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
           )}

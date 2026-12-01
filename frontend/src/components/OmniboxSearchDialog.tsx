@@ -2,8 +2,9 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CarFront, FileText, Loader2, Search, X } from "lucide-react";
+import { CarFront, FileText, Search, X } from "lucide-react";
 import { HumanAvatar } from "@/components/HumanAvatar";
+import { PremiumSpinner } from "@/components/LoadingPrimitives";
 import { searchOmnibox, type OmniboxMatch } from "@/lib/patrakoshApi";
 
 interface OmniboxSearchDialogProps {
@@ -126,7 +127,7 @@ export function OmniboxSearchDialog({ isOpen, onClose }: OmniboxSearchDialogProp
       </h2>
       <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] px-3 py-2.5">
         {isSearching ? (
-          <Loader2 className="h-4 w-4 shrink-0 animate-spin text-slate-400" aria-hidden="true" />
+          <PremiumSpinner className="h-4 w-4 text-[#059669]" />
         ) : (
           <Search className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
         )}

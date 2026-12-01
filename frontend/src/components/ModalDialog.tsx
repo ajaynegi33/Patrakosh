@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useRef, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Loader2, X } from "lucide-react";
+import { X } from "lucide-react";
+import { PremiumSpinner } from "./LoadingPrimitives";
 
 interface ModalDialogProps {
   isOpen: boolean;
@@ -144,7 +145,7 @@ export function ConfirmDialog({
                 : "btn-primary-hover bg-[var(--brand-primary)]"
             }`}
           >
-            {isLoading ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} /> : null}
+            {isLoading ? <PremiumSpinner className="h-4 w-4" /> : null}
             <span>{confirmLabel}</span>
           </button>
         </div>
