@@ -117,7 +117,7 @@ function StaffAndAccountContent() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
+    <div className="mx-auto max-w-5xl space-y-4">
       <div>
         <h1 className="heading-tight text-lg font-bold text-[var(--text-primary)]">
           {isOwner ? "Staff Access & Account Security" : "Account Security"}
@@ -378,7 +378,7 @@ function AddStaffDialog({
       <form ref={formRef} onSubmit={handleSubmit} className="space-y-3 p-4 sm:p-5">
         <div className="field-group">
           <label htmlFor="st-name" className="block text-xs font-semibold text-[var(--text-primary)]">
-            Full Name *
+            Full Name <span className="text-red-600" aria-hidden="true">*</span>
           </label>
           <input
             id="st-name"
@@ -396,7 +396,7 @@ function AddStaffDialog({
         </div>
         <div className="field-group">
           <label htmlFor="st-email" className="block text-xs font-semibold text-[var(--text-primary)]">
-            Email Address *
+            Email Address <span className="text-red-600" aria-hidden="true">*</span>
           </label>
           <input
             id="st-email"
@@ -442,7 +442,7 @@ function AddStaffDialog({
         </div>
         <div className="field-group">
           <label htmlFor="st-pass" className="block text-xs font-semibold text-[var(--text-primary)]">
-            Temporary Password (min 10 chars) *
+            Temporary Password (min 10 chars) <span className="text-red-600" aria-hidden="true">*</span>
           </label>
           <input
             id="st-pass"

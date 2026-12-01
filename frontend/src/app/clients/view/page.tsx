@@ -462,7 +462,7 @@ function EditClientDialog({
       <form onSubmit={handleSubmit} className="space-y-3 p-4 sm:p-5">
         <div>
           <label htmlFor="edit-cli-name" className="block text-xs font-semibold text-[var(--text-primary)]">
-            Full Name *
+            Full Name <span className="text-red-600" aria-hidden="true">*</span>
           </label>
           <input
             id="edit-cli-name"
@@ -479,7 +479,7 @@ function EditClientDialog({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor="edit-cli-mobile" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Mobile (+91) *
+              Mobile (+91) <span className="text-red-600" aria-hidden="true">*</span>
             </label>
             <input
               id="edit-cli-mobile"
@@ -643,7 +643,8 @@ function AddVehicleDialog({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor="veh-rc" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Registration Number {isNewVehicle ? "(optional)" : "*"}
+              Registration Number{" "}
+              {isNewVehicle ? "(optional)" : <span className="text-red-600" aria-hidden="true">*</span>}
             </label>
             <input
               id="veh-rc"
@@ -658,7 +659,7 @@ function AddVehicleDialog({
 
           <div>
             <label htmlFor="veh-cat" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Vehicle Category *
+              Vehicle Category <span className="text-red-600" aria-hidden="true">*</span>
             </label>
             <select
               id="veh-cat"
@@ -677,7 +678,7 @@ function AddVehicleDialog({
 
         <div>
           <label htmlFor="veh-model" className="block text-xs font-semibold text-[var(--text-primary)]">
-            Make &amp; Model *
+            Make &amp; Model <span className="text-red-600" aria-hidden="true">*</span>
           </label>
           <input
             id="veh-model"
@@ -841,7 +842,8 @@ function EditVehicleDialog({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor="edit-veh-rc" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Registration Number {isUnregistered ? "(optional)" : "*"}
+              Registration Number{" "}
+              {isUnregistered ? "(optional)" : <span className="text-red-600" aria-hidden="true">*</span>}
             </label>
             <input
               id="edit-veh-rc"
@@ -857,7 +859,7 @@ function EditVehicleDialog({
 
           <div>
             <label htmlFor="edit-veh-cat" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Vehicle Category *
+              Vehicle Category <span className="text-red-600" aria-hidden="true">*</span>
             </label>
             <select
               id="edit-veh-cat"
@@ -876,7 +878,7 @@ function EditVehicleDialog({
 
         <div>
           <label htmlFor="edit-veh-model" className="block text-xs font-semibold text-[var(--text-primary)]">
-            Make &amp; Model *
+            Make &amp; Model <span className="text-red-600" aria-hidden="true">*</span>
           </label>
           <input
             id="edit-veh-model"
@@ -1112,7 +1114,7 @@ function VehiclePoliciesDialog({
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                 <div>
                   <label htmlFor="ep-insurer" className="block text-xs font-semibold text-slate-700">
-                    Insurer *
+                    Insurer <span className="text-red-600" aria-hidden="true">*</span>
                   </label>
                   <input
                     id="ep-insurer"
@@ -1157,7 +1159,7 @@ function VehiclePoliciesDialog({
                 </div>
                 <div>
                   <label htmlFor="ep-start" className="block text-xs font-semibold text-slate-700">
-                    Start Date *
+                    Start Date <span className="text-red-600" aria-hidden="true">*</span>
                   </label>
                   <input
                     id="ep-start"
@@ -1170,7 +1172,7 @@ function VehiclePoliciesDialog({
                 </div>
                 <div>
                   <label htmlFor="ep-exp" className="block text-xs font-semibold text-slate-700">
-                    Expiry Date *
+                    Expiry Date <span className="text-red-600" aria-hidden="true">*</span>
                   </label>
                   <input
                     id="ep-exp"

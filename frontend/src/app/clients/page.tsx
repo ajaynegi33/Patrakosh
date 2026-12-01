@@ -233,7 +233,7 @@ function AddClientDialog({
       <form ref={formRef} onSubmit={handleSubmit} className="space-y-3 p-4 sm:p-5">
         <div className="field-group">
           <label htmlFor="cli-name" className="block text-xs font-semibold text-[var(--text-primary)]">
-            Full Name *
+            Full Name <span className="text-red-600" aria-hidden="true">*</span>
           </label>
           <input
             id="cli-name"
@@ -255,7 +255,7 @@ function AddClientDialog({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="field-group">
             <label htmlFor="cli-mobile" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Mobile (+91) *
+              Mobile (+91) <span className="text-red-600" aria-hidden="true">*</span>
             </label>
             <input
               id="cli-mobile"
