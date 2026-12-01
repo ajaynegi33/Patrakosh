@@ -1,0 +1,234 @@
+"use client";
+
+import { ArrowRight, CheckCircle2, Circle, Loader2 } from "lucide-react";
+import {
+  formatIndianDate,
+  formatINR,
+  formatPolicyTypeLabel,
+  formatVehiclePlate,
+} from "@/lib/indianFormat";
+import type { PolicyType, VehicleWithLatestPolicy } from "@/lib/patrakoshApi";
+
+const IRDAI_NCB_SLABS = [0, 20, 25, 35, 45, 50] as const;
+
+function getNextNcbPercent(current: number, claimTaken: boolean): number {
+  if (claimTaken) return 0;
+  const idx = IRDAI_NCB_SLABS.indexOf(current as (typeof IRDAI_NCB_SLABS)[number]);
+  if (idx === -1) return 20;
+  return IRDAI_NCB_SLABS[Math.min(idx + 1, IRDAI_NCB_SLABS.length - 1)];
+}
+
+function getTermDays(startISO: string, expiryISO: string): number | null {
+  if (!startISO || !expiryISO) return null;
+  const start = Date.parse(`${startISO}T00:00:00Z`);
+  const end = Date.parse(`${expiryISO}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+  return Math.round((end - start) / 86_400_000) + 1;
+}
+
+interface PolicySummaryRailProps {
+  formId: string;
+  clientName: string;
+  vehicle: VehicleWithLatestPolicy | null;
+  insurerName: string;
+  policyType: PolicyType;
+  startDate: string;
+  expiryDate: string;
+  idvNum: number;
+  ncbPercent: number;
+  claimTaken: boolean;
+  addonsCount: number;
+  odNum: number;
+  tpNum: number;
+  netNum: number;
+  gstNum: number;
+  isCustomGst: boolean;
+  grossNum: number;
+  isSaving: boolean;
+}
+
+export function PolicySummaryRail({
+  formId,
+  clientName,
+  vehicle,
+  insurerName,
+  policyType,
+  startDate,
+  expiryDate,
+  idvNum,
+  ncbPercent,
+  claimTaken,
+  addonsCount,
+  odNum,
+  tpNum,
+  netNum,
+  gstNum,
+  isCustomGst,
+  grossNum,
+  isSaving,
+}: PolicySummaryRailProps) {
+  const isTpOnly = policyType === "TP_ONLY";
+  const isSaod = policyType === "SAOD";
+  const nextNcb = getNextNcbPercent(ncbPercent, claimTaken);
+  const termDays = getTermDays(startDate, expiryDate);
+
+  const missingSteps: string[] = [];
+  if (!clientName) missingSteps.push("Select a client");
+  if (!vehicle) missingSteps.push("Select a vehicle");
+  if (!insurerName.trim()) missingSteps.push("Enter insurer name");
+
+  return (
+    <aside aria-label="Live policy summary" className="lg:sticky lg:top-6">
+      <div className="surface-card rounded-2xl p-5">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3.5">
+          <h2 className="heading-tight text-sm font-bold text-[var(--text-primary)]">
+            Policy summary
+          </h2>
+          <span className="rounded-md bg-[#ecfdf5] px-2 py-0.5 text-[11px] font-semibold text-[#047857]">
+            {formatPolicyTypeLabel(policyType)}
+          </span>
+        </div>
+
+        {/* Key Metadata */}
+        <dl className="mt-3.5 space-y-2.5 text-xs">
+          <div className="flex items-baseline justify-between gap-3">
+            <dt className="text-[var(--text-secondary)]">Client</dt>
+            <dd className="max-w-[190px] truncate text-right font-semibold text-[var(--text-primary)]">
+              {clientName || <span className="font-normal text-zinc-400">Not selected</span>}
+            </dd>
+          </div>
+
+          <div className="flex items-baseline justify-between gap-3">
+            <dt className="text-[var(--text-secondary)]">Vehicle</dt>
+            <dd className="text-right font-mono font-bold text-[var(--text-primary)]">
+              {vehicle ? (
+                formatVehiclePlate(vehicle.registrationNumber, vehicle.isUnregisteredNew)
+              ) : (
+                <span className="font-sans font-normal text-zinc-400">Not selected</span>
+              )}
+            </dd>
+          </div>
+
+          <div className="flex items-baseline justify-between gap-3">
+            <dt className="text-[var(--text-secondary)]">Insurer</dt>
+            <dd className="max-w-[190px] truncate text-right font-semibold text-[var(--text-primary)]">
+              {insurerName.trim() || <span className="font-normal text-zinc-400">Not entered</span>}
+            </dd>
+          </div>
+
+          <div className="flex items-baseline justify-between gap-3">
+            <dt className="text-[var(--text-secondary)]">Coverage</dt>
+            <dd className="tabular-figures text-right font-medium text-[var(--text-primary)]">
+              {formatIndianDate(startDate)} – {formatIndianDate(expiryDate)}
+              {termDays ? (
+                <span className="block text-[11px] text-[var(--text-secondary)]">
+                  {termDays} days
+                </span>
+              ) : null}
+            </dd>
+          </div>
+
+          {!isTpOnly ? (
+            <>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-[var(--text-secondary)]">IDV</dt>
+                <dd className="tabular-figures text-right font-semibold text-[var(--text-primary)]">
+                  {idvNum > 0 ? formatINR(idvNum) : "—"}
+                </dd>
+              </div>
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-[var(--text-secondary)]">NCB slab</dt>
+                <dd className="tabular-figures inline-flex items-center gap-1 font-semibold text-[var(--text-primary)]">
+                  <span>{ncbPercent}%</span>
+                  <ArrowRight className="h-3 w-3 text-zinc-400" aria-hidden="true" />
+                  <span className={claimTaken ? "text-amber-700" : "text-[#059669]"}>
+                    {nextNcb}% next yr
+                  </span>
+                </dd>
+              </div>
+              {addonsCount > 0 ? (
+                <div className="flex items-baseline justify-between gap-3">
+                  <dt className="text-[var(--text-secondary)]">Add-ons</dt>
+                  <dd className="tabular-figures text-right font-medium text-[var(--text-primary)]">
+                    {addonsCount} selected
+                  </dd>
+                </div>
+              ) : null}
+            </>
+          ) : null}
+        </dl>
+
+        {/* Financial Breakdown */}
+        <div className="mt-4 space-y-2 border-t border-[var(--border-subtle)] pt-3.5 text-xs">
+          {!isTpOnly ? (
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-[var(--text-secondary)]">Own damage (OD)</span>
+              <span className="tabular-figures font-medium text-[var(--text-primary)]">
+                {formatINR(odNum, true)}
+              </span>
+            </div>
+          ) : null}
+          {!isSaod ? (
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="text-[var(--text-secondary)]">Third-party (TP)</span>
+              <span className="tabular-figures font-medium text-[var(--text-primary)]">
+                {formatINR(tpNum, true)}
+              </span>
+            </div>
+          ) : null}
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[var(--text-secondary)]">Net premium</span>
+            <span className="tabular-figures font-medium text-[var(--text-primary)]">
+              {formatINR(netNum, true)}
+            </span>
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[var(--text-secondary)]">
+              {isCustomGst ? "GST (custom)" : "GST (18%)"}
+            </span>
+            <span className="tabular-figures font-medium text-[var(--text-primary)]">
+              {formatINR(gstNum, true)}
+            </span>
+          </div>
+
+          <div className="mt-2 flex items-baseline justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
+            <span className="text-xs font-semibold text-[var(--text-primary)]">Gross payable</span>
+            <span className="tabular-figures text-lg font-bold text-[var(--text-primary)]">
+              {formatINR(grossNum, true)}
+            </span>
+          </div>
+        </div>
+
+        {/* Readiness Hints */}
+        {missingSteps.length > 0 ? (
+          <ul
+            aria-label="Remaining required items"
+            className="mt-4 space-y-1.5 rounded-xl bg-[var(--surface-canvas)] px-3 py-2.5 text-xs text-[var(--text-secondary)]"
+          >
+            {missingSteps.map((step) => (
+              <li key={step} className="flex items-center gap-2">
+                <Circle className="h-3 w-3 shrink-0 text-zinc-400" strokeWidth={2} />
+                <span>{step}</span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        {/* Primary CTA */}
+        <button
+          type="submit"
+          form={formId}
+          disabled={isSaving}
+          className="pressable btn-primary-hover mt-4 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
+        >
+          {isSaving ? (
+            <Loader2 className="h-4 w-4 animate-spin" />
+          ) : (
+            <CheckCircle2 className="h-4 w-4" strokeWidth={2} />
+          )}
+          {isSaving ? "Saving policy…" : "Save policy"}
+        </button>
+      </div>
+    </aside>
+  );
+}

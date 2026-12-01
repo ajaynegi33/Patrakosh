@@ -1,0 +1,736 @@
+"use client";
+
+import { useEffect, useId, useRef, useState } from "react";
+import { CarFront, Check, Loader2, Plus, Search, UserPlus, X } from "lucide-react";
+import { toast } from "sonner";
+import { ModalDialog } from "@/components/ModalDialog";
+import {
+  formatCategoryLabel,
+  formatIndianDate,
+  formatVehiclePlate,
+} from "@/lib/indianFormat";
+import {
+  createClient,
+  createVehicle,
+  listClients,
+  type ClientDetail,
+  type ClientListItem,
+  type FuelType,
+  type VehicleCategory,
+  type VehicleWithLatestPolicy,
+} from "@/lib/patrakoshApi";
+import { useFormAriaSync } from "@/lib/useFormAriaSync";
+
+interface ClientVehiclePickerProps {
+  selectedClientId: string;
+  selectedClient: Pick<
+    ClientDetail,
+    "id" | "fullName" | "mobileNumber" | "city" | "subAgentName"
+  > | null;
+  isLoadingClient: boolean;
+  vehicles: VehicleWithLatestPolicy[];
+  selectedVehicleId: string;
+  onSelectClient: (client: {
+    id: string;
+    fullName: string;
+    mobileNumber: string;
+    city: string;
+    subAgentName: string;
+  }) => void;
+  onClearClient: () => void;
+  onSelectVehicle: (vehicleId: string) => void;
+  onVehicleCreated: (vehicleId: string) => void;
+}
+
+function getInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "CL";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function ClientVehiclePicker({
+  selectedClientId,
+  selectedClient,
+  isLoadingClient,
+  vehicles,
+  selectedVehicleId,
+  onSelectClient,
+  onClearClient,
+  onSelectVehicle,
+  onVehicleCreated,
+}: ClientVehiclePickerProps) {
+  const listboxId = useId();
+  const comboboxContainerRef = useRef<HTMLDivElement>(null);
+
+  const [clientSearch, setClientSearch] = useState("");
+  const [clientResults, setClientResults] = useState<ClientListItem[]>([]);
+  const [isSearchingClients, setIsSearchingClients] = useState(false);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const [quickClientOpen, setQuickClientOpen] = useState(false);
+  const [quickVehicleOpen, setQuickVehicleOpen] = useState(false);
+
+  useEffect(() => {
+    if (selectedClientId || !dropdownOpen) return;
+    let active = true;
+    setIsSearchingClients(true);
+    const timer = window.setTimeout(() => {
+      void listClients({
+        search: clientSearch.trim() || undefined,
+        limit: 20,
+        offset: 0,
+      })
+        .then((res) => {
+          if (!active) return;
+          setClientResults(res.items);
+          setActiveIndex(0);
+        })
+        .catch(() => {
+          if (active) setClientResults([]);
+        })
+        .finally(() => {
+          if (active) setIsSearchingClients(false);
+        });
+    }, 160);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [clientSearch, dropdownOpen, selectedClientId]);
+
+  useEffect(() => {
+    if (!dropdownOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        comboboxContainerRef.current &&
+        !comboboxContainerRef.current.contains(event.target as Node)
+      ) {
+        setDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, [dropdownOpen]);
+
+  const handleChooseClient = (c: ClientListItem) => {
+    onSelectClient({
+      id: c.id,
+      fullName: c.fullName,
+      mobileNumber: c.mobileNumber,
+      city: c.city,
+      subAgentName: c.subAgentName,
+    });
+    setClientSearch("");
+    setDropdownOpen(false);
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Client Combobox or Selected Client Card */}
+      <div>
+        <div className="flex items-center justify-between gap-2">
+          <label
+            htmlFor="pol-client-search"
+            className="text-xs font-semibold text-[var(--text-primary)]"
+          >
+            Client *
+          </label>
+          <button
+            type="button"
+            onClick={() => setQuickClientOpen(true)}
+            className="pressable inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[var(--brand-interactive)] hover:bg-[#ecfdf5]"
+          >
+            <UserPlus className="h-3.5 w-3.5" strokeWidth={1.85} />
+            New client
+          </button>
+        </div>
+
+        {selectedClientId ? (
+          <div className="mt-1.5 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-[#ecfdf5]/60 px-3.5 py-2.5">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-800">
+                {selectedClient ? getInitials(selectedClient.fullName) : "…"}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                  {selectedClient ? selectedClient.fullName : "Loading client…"}
+                </p>
+                {selectedClient ? (
+                  <p className="tabular-figures truncate text-xs text-[var(--text-secondary)]">
+                    +91 {selectedClient.mobileNumber}
+                    {selectedClient.city ? ` · ${selectedClient.city}` : ""}
+                    {selectedClient.subAgentName ? ` · ${selectedClient.subAgentName}` : ""}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onClearClient();
+                setDropdownOpen(true);
+              }}
+              aria-label="Change selected client"
+              className="pressable inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-zinc-700"
+            >
+              <X className="h-3.5 w-3.5" />
+              Change
+            </button>
+          </div>
+        ) : (
+          <div ref={comboboxContainerRef} className="relative mt-1.5">
+            <div className="relative">
+              <Search
+                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
+                aria-hidden="true"
+              />
+              <input
+                id="pol-client-search"
+                type="search"
+                role="combobox"
+                aria-expanded={dropdownOpen}
+                aria-controls={listboxId}
+                aria-autocomplete="list"
+                value={clientSearch}
+                onFocus={() => setDropdownOpen(true)}
+                onChange={(e) => {
+                  setClientSearch(e.target.value);
+                  setDropdownOpen(true);
+                }}
+                onKeyDown={(e) => {
+                  if (!dropdownOpen && (e.key === "ArrowDown" || e.key === "Enter")) {
+                    setDropdownOpen(true);
+                    return;
+                  }
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setActiveIndex((i) => Math.min(i + 1, Math.max(0, clientResults.length - 1)));
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    setActiveIndex((i) => Math.max(0, i - 1));
+                  } else if (e.key === "Enter" && dropdownOpen && clientResults[activeIndex]) {
+                    e.preventDefault();
+                    handleChooseClient(clientResults[activeIndex]);
+                  } else if (e.key === "Escape") {
+                    setDropdownOpen(false);
+                  }
+                }}
+                placeholder="Search by name or 10-digit mobile"
+                className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-9 pr-9 text-[var(--text-primary)] placeholder:text-zinc-500"
+              />
+              {clientSearch ? (
+                <button
+                  type="button"
+                  onClick={() => setClientSearch("")}
+                  aria-label="Clear client search"
+                  className="absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-zinc-400 hover:text-zinc-700"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : null}
+            </div>
+
+            {dropdownOpen ? (
+              <div
+                id={listboxId}
+                role="listbox"
+                className="absolute inset-x-0 top-[calc(100%+6px)] z-30 max-h-60 overflow-y-auto overscroll-contain rounded-xl border border-[var(--border-subtle)] bg-white p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.09)]"
+              >
+                {isSearchingClients ? (
+                  <div className="flex items-center gap-2 px-3 py-3 text-xs text-zinc-500">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    Searching clients…
+                  </div>
+                ) : clientResults.length === 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 text-xs text-zinc-600">
+                    <span>
+                      {clientSearch.trim()
+                        ? `No client matches "${clientSearch.trim()}".`
+                        : "No clients added yet."}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDropdownOpen(false);
+                        setQuickClientOpen(true);
+                      }}
+                      className="font-semibold text-[var(--brand-interactive)] underline"
+                    >
+                      Create client
+                    </button>
+                  </div>
+                ) : (
+                  clientResults.map((c, idx) => {
+                    const highlighted = idx === activeIndex;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        role="option"
+                        aria-selected={highlighted}
+                        onMouseEnter={() => setActiveIndex(idx)}
+                        onClick={() => handleChooseClient(c)}
+                        className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left ${
+                          highlighted ? "bg-[#ecfdf5] text-[#047857]" : "text-[var(--text-primary)]"
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-semibold">{c.fullName}</p>
+                          <p className="tabular-figures truncate text-xs text-zinc-500">
+                            +91 {c.mobileNumber}
+                            {c.city ? ` · ${c.city}` : ""}
+                          </p>
+                        </div>
+                        <span className="tabular-figures shrink-0 text-[11px] font-medium text-zinc-500">
+                          {c.vehicleCount} {c.vehicleCount === 1 ? "vehicle" : "vehicles"}
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            ) : null}
+          </div>
+        )}
+      </div>
+
+      {/* Vehicle Selector */}
+      <div>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-[var(--text-primary)]">Vehicle *</span>
+          {selectedClientId ? (
+            <button
+              type="button"
+              onClick={() => setQuickVehicleOpen(true)}
+              className="pressable inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[var(--brand-interactive)] hover:bg-[#ecfdf5]"
+            >
+              <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+              Add vehicle
+            </button>
+          ) : null}
+        </div>
+
+        {!selectedClientId ? (
+          <p className="mt-1.5 rounded-xl border border-dashed border-zinc-300 bg-[var(--surface-canvas)] px-3.5 py-3 text-xs text-[var(--text-secondary)]">
+            Select a client above to choose or add a vehicle.
+          </p>
+        ) : isLoadingClient ? (
+          <div
+            role="status"
+            aria-busy="true"
+            className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2"
+          >
+            <div className="h-16 animate-pulse rounded-xl bg-zinc-100" />
+            <div className="h-16 animate-pulse rounded-xl bg-zinc-100" />
+          </div>
+        ) : vehicles.length === 0 ? (
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-zinc-300 bg-[var(--surface-canvas)] px-3.5 py-3">
+            <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)]">
+              <CarFront className="h-4 w-4 shrink-0 text-zinc-400" />
+              <span>This client has no vehicles yet.</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setQuickVehicleOpen(true)}
+              className="pressable inline-flex min-h-9 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-3 text-xs font-semibold text-[var(--text-primary)]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add first vehicle
+            </button>
+          </div>
+        ) : vehicles.length <= 4 ? (
+          <div
+            role="radiogroup"
+            aria-label="Select vehicle"
+            className="mt-1.5 grid grid-cols-1 gap-2 sm:grid-cols-2"
+          >
+            {vehicles.map((v) => {
+              const selected = v.id === selectedVehicleId;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={selected}
+                  onClick={() => onSelectVehicle(v.id)}
+                  className={`pressable flex min-h-16 items-start justify-between gap-2 rounded-xl border p-3 text-left ${
+                    selected
+                      ? "border-[#059669] bg-[#ecfdf5]/60 ring-1 ring-[#059669]/25"
+                      : "hover-card border-[var(--border-subtle)] bg-white"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded border border-zinc-300 bg-white px-1.5 py-0.5 font-mono text-xs font-bold text-[var(--text-primary)]">
+                        {formatVehiclePlate(v.registrationNumber, v.isUnregisteredNew)}
+                      </span>
+                      <span className="text-[11px] font-medium text-zinc-500">
+                        {formatCategoryLabel(v.vehicleCategory)}
+                      </span>
+                    </div>
+                    <p className="mt-1 truncate text-xs font-semibold text-[var(--text-primary)]">
+                      {v.makeAndModel}
+                    </p>
+                    {v.latestPolicy ? (
+                      <p className="tabular-figures mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                        Last expiry {formatIndianDate(v.latestPolicy.policyExpiryDate)}
+                      </p>
+                    ) : null}
+                  </div>
+                  <span
+                    aria-hidden="true"
+                    className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border ${
+                      selected
+                        ? "border-[#059669] bg-[#059669] text-white"
+                        : "border-zinc-300 bg-white"
+                    }`}
+                  >
+                    {selected ? <Check className="h-3 w-3" strokeWidth={2.6} /> : null}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <select
+            id="pol-vehicle"
+            aria-label="Vehicle"
+            required
+            value={selectedVehicleId}
+            onChange={(e) => onSelectVehicle(e.target.value)}
+            className="mt-1.5 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+          >
+            <option value="">Select vehicle…</option>
+            {vehicles.map((v) => (
+              <option key={v.id} value={v.id}>
+                {formatVehiclePlate(v.registrationNumber, v.isUnregisteredNew)} · {v.makeAndModel}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {/* Inline Quick Add Client Modal */}
+      <QuickAddClientModal
+        isOpen={quickClientOpen}
+        initialQuery={clientSearch}
+        onClose={() => setQuickClientOpen(false)}
+        onCreated={(created) => {
+          onSelectClient({
+            id: created.id,
+            fullName: created.fullName,
+            mobileNumber: created.mobileNumber,
+            city: created.city,
+            subAgentName: created.subAgentName,
+          });
+          setClientSearch("");
+        }}
+      />
+
+      {/* Inline Quick Add Vehicle Modal */}
+      {selectedClientId ? (
+        <QuickAddVehicleModal
+          clientId={selectedClientId}
+          isOpen={quickVehicleOpen}
+          onClose={() => setQuickVehicleOpen(false)}
+          onCreated={onVehicleCreated}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function QuickAddClientModal({
+  isOpen,
+  initialQuery,
+  onClose,
+  onCreated,
+}: {
+  isOpen: boolean;
+  initialQuery: string;
+  onClose: () => void;
+  onCreated: (client: Awaited<ReturnType<typeof createClient>>["client"]) => void;
+}) {
+  const formRef = useRef<HTMLFormElement>(null);
+  useFormAriaSync(formRef);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const trimmedQuery = initialQuery.trim();
+  const isDigits = /^[6-9][0-9]{0,9}$/.test(trimmedQuery);
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isSaving) return;
+    const form = event.currentTarget;
+    const fd = new FormData(form);
+    setIsSaving(true);
+    try {
+      const res = await createClient({
+        fullName: String(fd.get("fullName") ?? "").trim(),
+        mobileNumber: String(fd.get("mobileNumber") ?? "").trim(),
+        city: String(fd.get("city") ?? "").trim(),
+        subAgentName: String(fd.get("subAgentName") ?? "").trim(),
+      });
+      toast.success(`Client added: ${res.client.fullName}`);
+      onCreated(res.client);
+      form.reset();
+      onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Unable to add client. Try again.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      title="New client"
+      subtitle="Add the vehicle owner and continue recording the policy."
+      maxWidth={460}
+    >
+      <form ref={formRef} onSubmit={handleSubmit} className="space-y-3.5 p-5">
+        <div className="field-group">
+          <label htmlFor="qc-name" className="block text-xs font-semibold text-[var(--text-primary)]">
+            Full name *
+          </label>
+          <input
+            id="qc-name"
+            name="fullName"
+            type="text"
+            required
+            minLength={2}
+            maxLength={120}
+            defaultValue={!isDigits ? trimmedQuery : ""}
+            data-error="qc-name-error"
+            placeholder="Rahul Sharma"
+            className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2"
+          />
+          <p id="qc-name-error" className="field-error-msg">
+            Enter a full name (at least 2 characters).
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="field-group">
+            <label htmlFor="qc-mobile" className="block text-xs font-semibold text-[var(--text-primary)]">
+              Mobile (+91) *
+            </label>
+            <input
+              id="qc-mobile"
+              name="mobileNumber"
+              type="tel"
+              inputMode="numeric"
+              required
+              pattern="[6-9][0-9]{9}"
+              maxLength={10}
+              defaultValue={isDigits ? trimmedQuery : ""}
+              data-error="qc-mobile-error"
+              placeholder="9811245678"
+              className="tabular-figures mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2"
+            />
+            <p id="qc-mobile-error" className="field-error-msg">
+              Enter a 10-digit Indian mobile number.
+            </p>
+          </div>
+          <div>
+            <label htmlFor="qc-city" className="block text-xs font-semibold text-[var(--text-primary)]">
+              City
+            </label>
+            <input
+              id="qc-city"
+              name="city"
+              type="text"
+              maxLength={80}
+              placeholder="Pune"
+              className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label htmlFor="qc-posp" className="block text-xs font-semibold text-[var(--text-primary)]">
+            Sub-agent / POSP (optional)
+          </label>
+          <input
+            id="qc-posp"
+            name="subAgentName"
+            type="text"
+            maxLength={100}
+            placeholder="Direct"
+            className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2"
+          />
+        </div>
+
+        <button
+          type="submit"
+          disabled={isSaving}
+          className="pressable btn-primary-hover inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
+        >
+          {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          Save client
+        </button>
+      </form>
+    </ModalDialog>
+  );
+}
+
+function QuickAddVehicleModal({
+  clientId,
+  isOpen,
+  onClose,
+  onCreated,
+}: {
+  clientId: string;
+  isOpen: boolean;
+  onClose: () => void;
+  onCreated: (vehicleId: string) => void;
+}) {
+  const formRef = useRef<HTMLFormElement>(null);
+  useFormAriaSync(formRef);
+  const [isNewVehicle, setIsNewVehicle] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+
+  const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (isSaving) return;
+    const form = event.currentTarget;
+    const fd = new FormData(form);
+    setIsSaving(true);
+    try {
+      const res = await createVehicle({
+        clientId,
+        registrationNumber: isNewVehicle
+          ? String(fd.get("registrationNumber") ?? "NEW").trim() || "NEW"
+          : String(fd.get("registrationNumber") ?? "").trim(),
+        isUnregisteredNew: isNewVehicle,
+        vehicleCategory: String(fd.get("vehicleCategory") ?? "4W_PRIVATE") as VehicleCategory,
+        makeAndModel: String(fd.get("makeAndModel") ?? "").trim(),
+        fuelType: String(fd.get("fuelType") ?? "PETROL") as FuelType,
+      });
+      toast.success("Vehicle added");
+      form.reset();
+      setIsNewVehicle(false);
+      onCreated(res.vehicle.id);
+      onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Unable to add vehicle. Try again.");
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <ModalDialog
+      isOpen={isOpen}
+      onClose={onClose}
+      title="Add vehicle"
+      subtitle="Vehicle will be selected for this policy automatically."
+      maxWidth={480}
+    >
+      <form ref={formRef} onSubmit={handleSubmit} className="space-y-3.5 p-5">
+        <label className="flex min-h-9 cursor-pointer items-center gap-2 text-xs font-medium text-[var(--text-secondary)]">
+          <input
+            type="checkbox"
+            checked={isNewVehicle}
+            onChange={(e) => setIsNewVehicle(e.target.checked)}
+            className="h-4 w-4 rounded border-zinc-300 accent-[#059669]"
+          />
+          Brand-new unregistered vehicle (no permanent RC yet)
+        </label>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="field-group">
+            <label htmlFor="qv-rc" className="block text-xs font-semibold text-[var(--text-primary)]">
+              RC number {isNewVehicle ? "(optional)" : "*"}
+            </label>
+            <input
+              id="qv-rc"
+              name="registrationNumber"
+              type="text"
+              required={!isNewVehicle}
+              maxLength={15}
+              data-error="qv-rc-error"
+              placeholder={isNewVehicle ? "NEW" : "MH12AB1234"}
+              className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono uppercase"
+            />
+            <p id="qv-rc-error" className="field-error-msg">
+              Enter the vehicle registration number.
+            </p>
+          </div>
+
+          <div>
+            <label htmlFor="qv-cat" className="block text-xs font-semibold text-[var(--text-primary)]">
+              Category *
+            </label>
+            <select
+              id="qv-cat"
+              name="vehicleCategory"
+              defaultValue="4W_PRIVATE"
+              className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2"
+            >
+              <option value="2W">2-Wheeler</option>
+              <option value="4W_PRIVATE">Private Car</option>
+              <option value="GCV">Commercial GCV</option>
+              <option value="PCV">Passenger PCV</option>
+              <option value="MISC_D">Misc-D</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="field-group">
+            <label htmlFor="qv-model" className="block text-xs font-semibold text-[var(--text-primary)]">
+              Make &amp; model *
+            </label>
+            <input
+              id="qv-model"
+              name="makeAndModel"
+              type="text"
+              required
+              minLength={2}
+              maxLength={120}
+              data-error="qv-model-error"
+              placeholder="Hyundai Creta SX"
+              className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2"
+            />
+            <p id="qv-model-error" className="field-error-msg">
+              Enter make and model (at least 2 characters).
+            </p>
+          </div>
+
+          <div>
+            <label htmlFor="qv-fuel" className="block text-xs font-semibold text-[var(--text-primary)]">
+              Fuel
+            </label>
+            <select
+              id="qv-fuel"
+              name="fuelType"
+              defaultValue="PETROL"
+              className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2"
+            >
+              <option value="PETROL">Petrol</option>
+              <option value="DIESEL">Diesel</option>
+              <option value="CNG">CNG</option>
+              <option value="EV">Electric (EV)</option>
+              <option value="HYBRID">Hybrid</option>
+              <option value="LPG">LPG</option>
+            </select>
+          </div>
+        </div>
+
+        <button
+          type="submit"
+          disabled={isSaving}
+          className="pressable btn-primary-hover inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
+        >
+          {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+          Save vehicle
+        </button>
+      </form>
+    </ModalDialog>
+  );
+}
