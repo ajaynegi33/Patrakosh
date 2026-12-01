@@ -141,22 +141,23 @@ export function PatrakoshLogo({
         </g>
       </svg>
 
-      {!collapsed ? (
-        <div className="min-w-0 leading-none">
-          <span
-            className={`heading-tight block truncate font-extrabold text-[#18181b] ${
-              size === "lg" ? "text-xl" : size === "sm" ? "text-base" : "text-[17px]"
-            }`}
-          >
-            Patra<span className="text-[#059669]">kosh</span>
+      <div
+        aria-hidden={collapsed || undefined}
+        className="pk-sidebar-label min-w-0 leading-none"
+      >
+        <span
+          className={`heading-tight block truncate font-extrabold text-[#18181b] ${
+            size === "lg" ? "text-xl" : size === "sm" ? "text-base" : "text-[17px]"
+          }`}
+        >
+          Patra<span className="text-[#059669]">kosh</span>
+        </span>
+        {showTagline ? (
+          <span className="mt-1 block truncate text-[11px] font-medium text-[#78716c]">
+            Motor Agency Desk
           </span>
-          {showTagline ? (
-            <span className="mt-1 block truncate text-[11px] font-medium text-[#78716c]">
-              Motor Agency Desk
-            </span>
-          ) : null}
-        </div>
-      ) : null}
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -6,7 +6,6 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   CalendarClock,
   ChevronLeft,
-  ChevronRight,
   FilePlus2,
   FileSpreadsheet,
   LogOut,
@@ -34,6 +33,7 @@ export function AppShell({ children }: AppShellProps) {
   const { user, isLoading, signOut } = useAuth();
 
   const [collapsed, setCollapsed] = useState(false);
+  const [sidebarReady, setSidebarReady] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
@@ -45,6 +45,16 @@ export function AppShell({ children }: AppShellProps) {
     } catch {
       // Ignore storage access failures.
     }
+    let frame2 = 0;
+    const frame1 = window.requestAnimationFrame(() => {
+      frame2 = window.requestAnimationFrame(() => {
+        setSidebarReady(true);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(frame1);
+      if (frame2) window.cancelAnimationFrame(frame2);
+    };
   }, []);
 
   useEffect(() => {
@@ -124,106 +134,104 @@ export function AppShell({ children }: AppShellProps) {
       {/* Desktop Pure-White Collapsible Left Sidebar (>= 768px) */}
       <aside
         aria-label="Primary sidebar"
-        className={`relative z-20 hidden shrink-0 flex-col border-r border-[var(--border-subtle)] bg-white transition-[width] duration-200 ease-[var(--ease-out)] md:sticky md:top-0 md:flex md:h-[100dvh] ${
-          collapsed ? "w-[76px]" : "w-[248px]"
-        }`}
+        data-collapsed={collapsed ? "true" : "false"}
+        data-animated={sidebarReady ? "true" : "false"}
+        className="pk-sidebar relative z-20 hidden shrink-0 flex-col border-r border-[var(--border-subtle)] bg-white md:sticky md:top-0 md:flex md:h-[100dvh]"
       >
         {/* Floating circular collapse handle straddling the sidebar border */}
         <button
           type="button"
           onClick={toggleCollapsed}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!collapsed}
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           className="pressable absolute -right-3.5 top-16 z-30 flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-white text-zinc-500 shadow-[0_2px_8px_rgba(0,0,0,0.08)] hover:text-zinc-900"
         >
-          {collapsed ? (
-            <ChevronRight className="h-4 w-4" strokeWidth={2} />
-          ) : (
-            <ChevronLeft className="h-4 w-4" strokeWidth={2} />
-          )}
+          <ChevronLeft className="pk-sidebar-chevron h-4 w-4" strokeWidth={2} aria-hidden="true" />
         </button>
 
-        {/* Sidebar Brand Header */}
-        <div
-          className={`flex items-center ${
-            collapsed ? "justify-center px-2 pt-5 pb-4" : "px-4 pt-5 pb-4"
-          }`}
-        >
-          <Link href="/" aria-label="Patrakosh Home" className="min-w-0">
-            <PatrakoshLogo collapsed={collapsed} size="md" showTagline />
-          </Link>
-        </div>
+        {/* Inner clipping rail keeps icons pinned on a fixed left axis while labels cross-fade */}
+        <div className="flex h-full min-w-0 flex-col overflow-hidden">
+          {/* Sidebar Brand Header (40px mark anchored at x = 17px in both 248px & 76px states) */}
+          <div className="flex items-center px-[17px] pt-5 pb-4">
+            <Link href="/" aria-label="Patrakosh Home" className="min-w-0">
+              <PatrakoshLogo collapsed={collapsed} size="md" showTagline />
+            </Link>
+          </div>
 
-        {/* Sidebar Quick Search Trigger */}
-        <div className="px-3 pb-3">
-          <button
-            type="button"
-            onClick={() => setSearchOpen(true)}
-            aria-label="Search RC, client, mobile, or policy"
-            title="Search RC, mobile, client (⌘K)"
-            className={`pressable flex min-h-10 w-full items-center rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-xs font-medium text-[var(--text-secondary)] ${
-              collapsed ? "justify-center px-0" : "justify-between gap-2 px-3"
-            }`}
-          >
-            <span className="flex min-w-0 items-center gap-2">
-              <Search className="h-4 w-4 shrink-0 text-stone-400" strokeWidth={1.75} />
-              {!collapsed ? <span className="truncate">Search RC, phone…</span> : null}
-            </span>
-            {!collapsed ? (
-              <kbd className="shrink-0 rounded-md border border-[var(--border-subtle)] bg-white px-1.5 py-0.5 font-mono text-[10px] text-stone-500">
-                ⌘K
-              </kbd>
-            ) : null}
-          </button>
-        </div>
-
-        {/* Navigation Links */}
-        <nav aria-label="Primary navigation" className="flex-1 space-y-1 overflow-y-auto px-3 py-1">
-          {sidebarNavItems.map((item) => {
-            const active = isNavActive(item.href);
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                title={collapsed ? item.label : undefined}
-                className={`pressable flex min-h-11 items-center rounded-xl text-[13px] ${
-                  collapsed ? "justify-center px-0" : "gap-3 px-3"
-                } ${
-                  active
-                    ? "bg-[#ecfdf5] font-semibold text-[#047857]"
-                    : "sidebar-link font-medium text-[#57534e]"
-                }`}
+          {/* Sidebar Quick Search Trigger (16px icon anchored at x = 29px) */}
+          <div className="px-3 pb-3">
+            <button
+              type="button"
+              onClick={() => setSearchOpen(true)}
+              aria-label="Search RC, client, mobile, or policy"
+              title="Search RC, mobile, client (⌘K)"
+              className="pressable flex min-h-10 w-full items-center gap-2.5 overflow-hidden rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] pl-[17px] pr-2.5 text-xs font-medium text-[var(--text-secondary)]"
+            >
+              <Search className="h-4 w-4 shrink-0 text-stone-400" strokeWidth={1.75} aria-hidden="true" />
+              <span
+                aria-hidden={collapsed || undefined}
+                className="pk-sidebar-label flex min-w-0 flex-1 items-center justify-between gap-2"
               >
-                <Icon
-                  className={`h-[18px] w-[18px] shrink-0 ${
-                    active ? "text-[#059669]" : "text-stone-400"
-                  }`}
-                  strokeWidth={active ? 2 : 1.75}
-                  aria-hidden="true"
-                />
-                {!collapsed ? <span className="truncate">{item.label}</span> : null}
-              </Link>
-            );
-          })}
-        </nav>
+                <span className="truncate">Search RC, phone…</span>
+                <kbd className="shrink-0 rounded-md border border-[var(--border-subtle)] bg-white px-1.5 py-0.5 font-mono text-[10px] text-stone-500">
+                  ⌘K
+                </kbd>
+              </span>
+            </button>
+          </div>
 
-        {/* Bottom User Profile & Sign Out Footer */}
-        <div className="border-t border-[var(--border-subtle)] px-3 py-3.5">
-          <div
-            className={`flex items-center ${
-              collapsed ? "justify-center" : "gap-2.5 px-1"
-            }`}
+          {/* Navigation Links (18px icons anchored at x = 28px) */}
+          <nav
+            aria-label="Primary navigation"
+            className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-3 py-1"
           >
-            <HumanAvatar
-              seed={user.id}
-              name={user.fullName}
-              size="md"
-              title={`${user.fullName} (${user.role})`}
-            />
-            {!collapsed ? (
-              <div className="min-w-0 flex-1">
+            {sidebarNavItems.map((item) => {
+              const active = isNavActive(item.href);
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  title={collapsed ? item.label : undefined}
+                  className={`pressable flex min-h-11 items-center gap-3 overflow-hidden rounded-xl pl-[16px] pr-3 text-[13px] ${
+                    active
+                      ? "bg-[#ecfdf5] font-semibold text-[#047857]"
+                      : "sidebar-link font-medium text-[#57534e]"
+                  }`}
+                >
+                  <Icon
+                    className={`h-[18px] w-[18px] shrink-0 ${
+                      active ? "text-[#059669]" : "text-stone-400"
+                    }`}
+                    strokeWidth={active ? 2 : 1.75}
+                    aria-hidden="true"
+                  />
+                  <span
+                    aria-hidden={collapsed || undefined}
+                    className="pk-sidebar-label truncate"
+                  >
+                    {item.label}
+                  </span>
+                </Link>
+              );
+            })}
+          </nav>
+
+          {/* Bottom User Profile & Sign Out Footer (36px avatar at x = 19px, 18px icon at x = 28px) */}
+          <div className="border-t border-[var(--border-subtle)] px-3 py-3.5">
+            <div className="flex items-center gap-2.5 overflow-hidden pl-[7px]">
+              <HumanAvatar
+                seed={user.id}
+                name={user.fullName}
+                size="md"
+                title={`${user.fullName} (${user.role})`}
+              />
+              <div
+                aria-hidden={collapsed || undefined}
+                className="pk-sidebar-label min-w-0 flex-1"
+              >
                 <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
                   {user.fullName}
                 </p>
@@ -231,21 +239,25 @@ export function AppShell({ children }: AppShellProps) {
                   {user.role}
                 </p>
               </div>
-            ) : null}
-          </div>
+            </div>
 
-          <button
-            type="button"
-            onClick={handleSignOut}
-            aria-label="Sign out"
-            title={collapsed ? "Sign Out" : undefined}
-            className={`pressable sidebar-link mt-2.5 flex min-h-10 w-full items-center rounded-xl text-[13px] font-medium text-[#57534e] ${
-              collapsed ? "justify-center px-0" : "gap-3 px-3"
-            }`}
-          >
-            <LogOut className="h-[18px] w-[18px] shrink-0 text-stone-400" strokeWidth={1.75} />
-            {!collapsed ? <span>Sign Out</span> : null}
-          </button>
+            <button
+              type="button"
+              onClick={handleSignOut}
+              aria-label="Sign out"
+              title={collapsed ? "Sign Out" : undefined}
+              className="pressable sidebar-link mt-2.5 flex min-h-10 w-full items-center gap-3 overflow-hidden rounded-xl pl-[16px] pr-3 text-[13px] font-medium text-[#57534e]"
+            >
+              <LogOut
+                className="h-[18px] w-[18px] shrink-0 text-stone-400"
+                strokeWidth={1.75}
+                aria-hidden="true"
+              />
+              <span aria-hidden={collapsed || undefined} className="pk-sidebar-label">
+                Sign Out
+              </span>
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -297,14 +309,18 @@ export function AppShell({ children }: AppShellProps) {
       >
         <div
           onClick={() => setMobileDrawerOpen(false)}
-          className={`absolute inset-0 bg-black/35 backdrop-blur-[2px] transition-opacity duration-200 ${
-            mobileDrawerOpen ? "opacity-100" : "opacity-0"
+          className={`absolute inset-0 bg-black/35 backdrop-blur-[2px] transition-opacity ${
+            mobileDrawerOpen
+              ? "opacity-100 duration-300 ease-[var(--ease-out)]"
+              : "opacity-0 duration-200 ease-[var(--ease-exit)]"
           }`}
         />
         <aside
           aria-label="Mobile navigation drawer"
-          className={`relative flex h-full w-[276px] max-w-[82vw] flex-col bg-white shadow-[0_12px_36px_rgba(0,0,0,0.16)] transition-transform duration-200 ease-[var(--ease-drawer)] ${
-            mobileDrawerOpen ? "translate-x-0" : "-translate-x-full"
+          className={`relative flex h-full w-[276px] max-w-[82vw] flex-col bg-white shadow-[0_12px_36px_rgba(0,0,0,0.16)] transition-transform ${
+            mobileDrawerOpen
+              ? "translate-x-0 duration-300 ease-[var(--ease-drawer)]"
+              : "-translate-x-full duration-200 ease-[var(--ease-exit)]"
           }`}
           style={{
             paddingTop: "env(safe-area-inset-top, 0px)",

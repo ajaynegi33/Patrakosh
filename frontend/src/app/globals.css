@@ -25,10 +25,13 @@
   --status-urgent-bg: #fef2f2;
   --action-whatsapp: #16a34a;
 
-  /* Emil Kowalski custom easing curves + oil-motion-effect physics spring */
+  /* Emil Kowalski custom easing curves + oil-motion-effect physics springs */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-exit: cubic-bezier(0.55, 0, 1, 0.45);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --spring-snap: linear(0, 0.0543, 0.1756, 0.3201, 0.4626, 0.59, 0.697, 0.7828, 0.8491, 0.8987, 0.9346, 0.9598, 0.977, 0.9883, 1);
+  --spring-snap-duration: 229ms;
   --spring-glide: linear(0, 0.0246, 0.0841, 0.1626, 0.2493, 0.3371, 0.4216, 0.5002, 0.5716, 0.6352, 0.6912, 0.7399, 0.7819, 0.8178, 0.8483, 0.8741, 0.8958, 0.9139, 0.9291, 0.9417, 0.9521, 0.9608, 0.9679, 0.9738, 0.9786, 0.9826, 0.9858, 0.9885, 0.9906, 0.9924, 0.9939, 1);
   --spring-glide-duration: 497ms;
 }
@@ -425,6 +428,55 @@ dialog.patrakosh-dialog::backdrop {
   animation: pk-dropdown-pop 150ms var(--ease-out) both;
 }
 
+/* Desktop collapsible sidebar — fixed left-axis icons + asymmetric enter/exit */
+.pk-sidebar {
+  width: 248px;
+}
+
+.pk-sidebar[data-collapsed="true"] {
+  width: 76px;
+}
+
+.pk-sidebar[data-animated="true"] {
+  transition: width 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pk-sidebar[data-animated="true"][data-collapsed="true"] {
+  transition: width 220ms var(--ease-out);
+}
+
+.pk-sidebar-label {
+  white-space: nowrap;
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.pk-sidebar[data-animated="true"] .pk-sidebar-label {
+  transition:
+    opacity 180ms var(--ease-out) 70ms,
+    transform 180ms var(--ease-out) 70ms;
+}
+
+.pk-sidebar[data-collapsed="true"] .pk-sidebar-label {
+  opacity: 0;
+  transform: translateX(-4px);
+  pointer-events: none;
+}
+
+.pk-sidebar[data-animated="true"][data-collapsed="true"] .pk-sidebar-label {
+  transition:
+    opacity 90ms var(--ease-exit),
+    transform 90ms var(--ease-exit);
+}
+
+.pk-sidebar-chevron {
+  transition: transform var(--spring-snap-duration) var(--spring-snap);
+}
+
+.pk-sidebar[data-collapsed="true"] .pk-sidebar-chevron {
+  transform: rotate(180deg);
+}
+
 @media (prefers-reduced-motion: reduce) {
   @keyframes pk-spot-fade {
     from {
@@ -441,5 +493,14 @@ dialog.patrakosh-dialog::backdrop {
 
   .pk-dropdown-pop {
     animation: none;
+  }
+
+  .pk-sidebar,
+  .pk-sidebar[data-animated="true"],
+  .pk-sidebar[data-animated="true"][data-collapsed="true"],
+  .pk-sidebar[data-animated="true"] .pk-sidebar-label,
+  .pk-sidebar[data-animated="true"][data-collapsed="true"] .pk-sidebar-label,
+  .pk-sidebar-chevron {
+    transition: none;
   }
 }
