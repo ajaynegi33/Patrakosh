@@ -6,7 +6,13 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Check, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
-import { formatIndianDate, formatINR, getTodayISTISO } from "@/lib/indianFormat";
+import { ComboboxInput } from "@/components/Dropdown";
+import {
+  formatIndianDate,
+  formatINR,
+  getTodayISTISO,
+  INDIAN_MOTOR_INSURERS,
+} from "@/lib/indianFormat";
 import {
   createPolicy,
   getClientDetail,
@@ -23,23 +29,6 @@ import {
 import { PolicySummaryRail } from "./PolicySummaryRail";
 
 const FORM_ID = "new-policy-form";
-
-const INDIAN_MOTOR_INSURERS = [
-  "HDFC ERGO",
-  "ICICI Lombard",
-  "Bajaj Allianz",
-  "Tata AIG",
-  "Go Digit",
-  "New India Assurance",
-  "SBI General",
-  "Reliance General",
-  "Cholamandalam MS",
-  "Shriram General",
-  "National Insurance",
-  "Oriental Insurance",
-  "United India Insurance",
-  "Kotak General",
-] as const;
 
 const TOP_INSURER_CHIPS = INDIAN_MOTOR_INSURERS.slice(0, 6);
 
@@ -412,28 +401,24 @@ function NewPolicyFormContent() {
                 >
                   Insurer <span className="text-red-600" aria-hidden="true">*</span>
                 </label>
-                <input
-                  ref={insurerInputRef}
-                  id="pol-insurer"
-                  name="insurerName"
-                  type="text"
-                  list="indian-insurers-list"
-                  required
-                  maxLength={100}
-                  value={insurerName}
-                  onChange={(e) => setInsurerName(e.target.value)}
-                  data-error="pol-insurer-error"
-                  placeholder="HDFC ERGO"
-                  className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)]"
-                />
+                <div className="mt-1">
+                  <ComboboxInput
+                    inputRef={insurerInputRef}
+                    id="pol-insurer"
+                    name="insurerName"
+                    required
+                    maxLength={100}
+                    value={insurerName}
+                    onChange={setInsurerName}
+                    options={INDIAN_MOTOR_INSURERS}
+                    dataError="pol-insurer-error"
+                    placeholder="HDFC ERGO"
+                    className="min-h-11 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+                  />
+                </div>
                 <p id="pol-insurer-error" className="field-error-msg">
                   Enter the insurance company name.
                 </p>
-                <datalist id="indian-insurers-list">
-                  {INDIAN_MOTOR_INSURERS.map((ins) => (
-                    <option key={ins} value={ins} />
-                  ))}
-                </datalist>
               </div>
 
               <div>

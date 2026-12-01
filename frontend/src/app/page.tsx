@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { SelectField } from "@/components/Dropdown";
 import { EmptyRenewalsState } from "@/components/EmptyRenewalsState";
 import { HumanAvatar } from "@/components/HumanAvatar";
 import {
@@ -388,18 +389,14 @@ function SplitDeskRenewalsWorkspace() {
           </div>
 
           <div className="flex items-center justify-between gap-2.5 sm:justify-start">
-            <select
-              aria-label="Filter by vehicle category"
+            <SelectField
+              ariaLabel="Filter by vehicle category"
               value={activeCategory}
-              onChange={(e) => setActiveCategory(e.target.value as "" | VehicleCategory)}
-              className="min-h-11 flex-1 rounded-xl border border-[var(--border-subtle)] bg-white px-3 text-sm font-medium text-[var(--text-primary)] sm:flex-none"
-            >
-              {CATEGORY_FILTERS.map((cat) => (
-                <option key={cat.key || "all"} value={cat.key}>
-                  {cat.label}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setActiveCategory(val as "" | VehicleCategory)}
+              options={CATEGORY_FILTERS.map((cat) => ({ value: cat.key, label: cat.label }))}
+              menuMinWidth={168}
+              className="min-h-11 flex-1 rounded-xl border border-[var(--border-subtle)] bg-white px-3 font-medium text-[var(--text-primary)] sm:w-40 sm:flex-none"
+            />
             <span className="tabular-figures shrink-0 px-1 text-xs font-medium text-[var(--text-secondary)]">
               {pluralize(totalCount, "policy", "policies")}
             </span>
@@ -574,20 +571,22 @@ function SplitDeskRenewalsWorkspace() {
                     </div>
                   </div>
                 </div>
-                <select
-                  aria-label="Renewal status"
+                <SelectField
+                  ariaLabel="Renewal status"
                   value={selectedItem.renewalStatus}
-                  onChange={(e) =>
-                    void handleQuickStatusChange(selectedItem.id, e.target.value as RenewalStatus)
+                  onChange={(val) =>
+                    void handleQuickStatusChange(selectedItem.id, val as RenewalStatus)
                   }
-                  className="min-h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold text-[var(--text-primary)]"
-                >
-                  <option value="ACTIVE">Active</option>
-                  <option value="PENDING">Pending</option>
-                  <option value="CONTACTED">Contacted</option>
-                  <option value="QUOTE_SENT">Quote Sent</option>
-                  <option value="LOST">Lost</option>
-                </select>
+                  options={[
+                    { value: "ACTIVE", label: "Active" },
+                    { value: "PENDING", label: "Pending" },
+                    { value: "CONTACTED", label: "Contacted" },
+                    { value: "QUOTE_SENT", label: "Quote Sent" },
+                    { value: "LOST", label: "Lost" },
+                  ]}
+                  menuMinWidth={148}
+                  className="min-h-10 shrink-0 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-[var(--text-primary)]"
+                />
               </div>
 
               <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">

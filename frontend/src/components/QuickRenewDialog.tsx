@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, CheckCircle2, MessageCircle, Sparkles } from "lucide-react";
 import { toast } from "sonner";
+import { ComboboxInput } from "@/components/Dropdown";
 import { PremiumSpinner } from "@/components/LoadingPrimitives";
 import { ModalDialog } from "@/components/ModalDialog";
 import {
@@ -13,6 +14,7 @@ import {
   formatINR,
   formatPolicyTypeLabel,
   formatVehiclePlate,
+  INDIAN_MOTOR_INSURERS,
   type WhatsAppLanguage,
 } from "@/lib/indianFormat";
 import {
@@ -220,15 +222,18 @@ export function QuickRenewDialog({
               >
                 Insurer Name
               </label>
-              <input
-                id="renew-insurer"
-                type="text"
-                required
-                maxLength={100}
-                value={insurerName}
-                onChange={(e) => setInsurerName(e.target.value)}
-                className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
-              />
+              <div className="mt-1">
+                <ComboboxInput
+                  id="renew-insurer"
+                  required
+                  maxLength={100}
+                  value={insurerName}
+                  onChange={setInsurerName}
+                  options={INDIAN_MOTOR_INSURERS}
+                  placeholder="HDFC ERGO"
+                  className="min-h-11 rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+                />
+              </div>
             </div>
             <div>
               <label

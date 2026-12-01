@@ -16,6 +16,7 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { CrayonIllustration } from "@/components/CrayonIllustration";
 import { DocumentVaultPanel } from "@/components/DocumentVaultPanel";
+import { SelectField } from "@/components/Dropdown";
 import { HumanAvatar } from "@/components/HumanAvatar";
 import {
   ClientDetailSkeleton,
@@ -48,6 +49,38 @@ import {
   type VehicleCategory,
   type VehicleWithLatestPolicy,
 } from "@/lib/patrakoshApi";
+
+const VEHICLE_CATEGORY_OPTIONS = [
+  { value: "2W", label: "2-Wheeler (Bike/Scooter)" },
+  { value: "4W_PRIVATE", label: "Private Car" },
+  { value: "GCV", label: "Commercial GCV (Truck/Tempo)" },
+  { value: "PCV", label: "Passenger PCV (Taxi/Auto/Bus)" },
+  { value: "MISC_D", label: "Misc-D (Tractor/JCB)" },
+] as const;
+
+const FUEL_TYPE_OPTIONS = [
+  { value: "PETROL", label: "Petrol" },
+  { value: "DIESEL", label: "Diesel" },
+  { value: "CNG", label: "CNG" },
+  { value: "EV", label: "Electric (EV)" },
+  { value: "HYBRID", label: "Hybrid" },
+  { value: "LPG", label: "LPG" },
+] as const;
+
+const POLICY_TYPE_OPTIONS = [
+  { value: "COMPREHENSIVE", label: "Comprehensive" },
+  { value: "SAOD", label: "Standalone OD" },
+  { value: "TP_ONLY", label: "Third-Party" },
+] as const;
+
+const NCB_PERCENT_OPTIONS = [
+  { value: "0", label: "0%" },
+  { value: "20", label: "20%" },
+  { value: "25", label: "25%" },
+  { value: "35", label: "35%" },
+  { value: "45", label: "45%" },
+  { value: "50", label: "50%" },
+] as const;
 
 export default function ClientDetailViewPage() {
   return (
@@ -661,18 +694,14 @@ function AddVehicleDialog({
             <label htmlFor="veh-cat" className="block text-xs font-semibold text-[var(--text-primary)]">
               Vehicle Category <span className="text-red-600" aria-hidden="true">*</span>
             </label>
-            <select
+            <SelectField
               id="veh-cat"
               name="vehicleCategory"
+              ariaLabel="Vehicle Category"
               defaultValue="4W_PRIVATE"
-              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-            >
-              <option value="2W">2-Wheeler (Bike/Scooter)</option>
-              <option value="4W_PRIVATE">Private Car</option>
-              <option value="GCV">Commercial GCV (Truck/Tempo)</option>
-              <option value="PCV">Passenger PCV (Taxi/Auto/Bus)</option>
-              <option value="MISC_D">Misc-D (Tractor/JCB)</option>
-            </select>
+              options={VEHICLE_CATEGORY_OPTIONS}
+              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+            />
           </div>
         </div>
 
@@ -697,19 +726,14 @@ function AddVehicleDialog({
             <label htmlFor="veh-fuel" className="block text-xs font-semibold text-[var(--text-primary)]">
               Fuel Type
             </label>
-            <select
+            <SelectField
               id="veh-fuel"
               name="fuelType"
+              ariaLabel="Fuel Type"
               defaultValue="PETROL"
-              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-            >
-              <option value="PETROL">Petrol</option>
-              <option value="DIESEL">Diesel</option>
-              <option value="CNG">CNG</option>
-              <option value="EV">Electric (EV)</option>
-              <option value="HYBRID">Hybrid</option>
-              <option value="LPG">LPG</option>
-            </select>
+              options={FUEL_TYPE_OPTIONS}
+              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+            />
           </div>
           <div>
             <label htmlFor="veh-year" className="block text-xs font-semibold text-[var(--text-primary)]">
@@ -861,18 +885,14 @@ function EditVehicleDialog({
             <label htmlFor="edit-veh-cat" className="block text-xs font-semibold text-[var(--text-primary)]">
               Vehicle Category <span className="text-red-600" aria-hidden="true">*</span>
             </label>
-            <select
+            <SelectField
               id="edit-veh-cat"
               name="vehicleCategory"
+              ariaLabel="Vehicle Category"
               defaultValue={vehicle.vehicleCategory}
-              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-            >
-              <option value="2W">2-Wheeler (Bike/Scooter)</option>
-              <option value="4W_PRIVATE">Private Car</option>
-              <option value="GCV">Commercial GCV (Truck/Tempo)</option>
-              <option value="PCV">Passenger PCV (Taxi/Auto/Bus)</option>
-              <option value="MISC_D">Misc-D (Tractor/JCB)</option>
-            </select>
+              options={VEHICLE_CATEGORY_OPTIONS}
+              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+            />
           </div>
         </div>
 
@@ -897,19 +917,14 @@ function EditVehicleDialog({
             <label htmlFor="edit-veh-fuel" className="block text-xs font-semibold text-[var(--text-primary)]">
               Fuel Type
             </label>
-            <select
+            <SelectField
               id="edit-veh-fuel"
               name="fuelType"
+              ariaLabel="Fuel Type"
               defaultValue={vehicle.fuelType}
-              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-            >
-              <option value="PETROL">Petrol</option>
-              <option value="DIESEL">Diesel</option>
-              <option value="CNG">CNG</option>
-              <option value="EV">Electric (EV)</option>
-              <option value="HYBRID">Hybrid</option>
-              <option value="LPG">LPG</option>
-            </select>
+              options={FUEL_TYPE_OPTIONS}
+              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+            />
           </div>
           <div>
             <label htmlFor="edit-veh-year" className="block text-xs font-semibold text-[var(--text-primary)]">
@@ -1146,16 +1161,14 @@ function VehiclePoliciesDialog({
                   <label htmlFor="ep-type" className="block text-xs font-semibold text-slate-700">
                     Policy Type
                   </label>
-                  <select
+                  <SelectField
                     id="ep-type"
                     name="policyType"
+                    ariaLabel="Policy Type"
                     defaultValue={editingPolicy.policyType}
-                    className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-                  >
-                    <option value="COMPREHENSIVE">Comprehensive</option>
-                    <option value="SAOD">Standalone OD</option>
-                    <option value="TP_ONLY">Third-Party</option>
-                  </select>
+                    options={POLICY_TYPE_OPTIONS}
+                    className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ep-start" className="block text-xs font-semibold text-slate-700">
@@ -1205,19 +1218,14 @@ function VehiclePoliciesDialog({
                   <label htmlFor="ep-ncb" className="block text-xs font-semibold text-slate-700">
                     NCB %
                   </label>
-                  <select
+                  <SelectField
                     id="ep-ncb"
                     name="noClaimBonusPercent"
+                    ariaLabel="NCB percent"
                     defaultValue={String(editingPolicy.noClaimBonusPercent)}
-                    className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-                  >
-                    <option value="0">0%</option>
-                    <option value="20">20%</option>
-                    <option value="25">25%</option>
-                    <option value="35">35%</option>
-                    <option value="45">45%</option>
-                    <option value="50">50%</option>
-                  </select>
+                    options={NCB_PERCENT_OPTIONS}
+                    className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+                  />
                 </div>
                 <div className="col-span-2 sm:col-span-1">
                   <label htmlFor="ep-tp-exp" className="block text-xs font-semibold text-slate-700">

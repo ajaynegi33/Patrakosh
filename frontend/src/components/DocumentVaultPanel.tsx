@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { CrayonIllustration } from "@/components/CrayonIllustration";
+import { SelectField } from "@/components/Dropdown";
 import { DocumentListSkeleton, PremiumSpinner } from "@/components/LoadingPrimitives";
 import { ConfirmDialog } from "@/components/ModalDialog";
 import { useAuth } from "@/lib/authSession";
@@ -211,18 +212,14 @@ export function DocumentVaultPanel({
             >
               Document Slot
             </label>
-            <select
+            <SelectField
               id="vault-doc-type"
+              ariaLabel="Document Slot"
               value={documentType}
-              onChange={(e) => setDocumentType(e.target.value as DocumentType)}
-              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-[var(--text-primary)]"
-            >
-              {DOCUMENT_TYPE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setDocumentType(val as DocumentType)}
+              options={DOCUMENT_TYPE_OPTIONS}
+              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+            />
           </div>
 
           {!vehicleId && vehicles && vehicles.length > 0 ? (
@@ -233,19 +230,20 @@ export function DocumentVaultPanel({
               >
                 Attach to Vehicle (optional)
               </label>
-              <select
+              <SelectField
                 id="vault-vehicle-link"
+                ariaLabel="Attach to Vehicle"
                 value={selectedVehicleId}
-                onChange={(e) => setSelectedVehicleId(e.target.value)}
-                className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-[var(--text-primary)]"
-              >
-                <option value="">Client-level KYC</option>
-                {vehicles.map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {formatVehiclePlate(v.registrationNumber, v.isUnregisteredNew)} · {v.makeAndModel}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedVehicleId}
+                options={[
+                  { value: "", label: "Client-level KYC" },
+                  ...vehicles.map((v) => ({
+                    value: v.id,
+                    label: `${formatVehiclePlate(v.registrationNumber, v.isUnregisteredNew)} · ${v.makeAndModel}`,
+                  })),
+                ]}
+                className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+              />
             </div>
           ) : null}
 

@@ -1,5 +1,22 @@
 export type WhatsAppLanguage = "hinglish" | "english" | "hindi";
 
+export const INDIAN_MOTOR_INSURERS = [
+  "HDFC ERGO",
+  "ICICI Lombard",
+  "Bajaj Allianz",
+  "Tata AIG",
+  "Go Digit",
+  "New India Assurance",
+  "SBI General",
+  "Reliance General",
+  "Cholamandalam MS",
+  "Shriram General",
+  "National Insurance",
+  "Oriental Insurance",
+  "United India Insurance",
+  "Kotak General",
+] as const;
+
 const inrWholeFormatter = new Intl.NumberFormat("en-IN", {
   style: "currency",
   currency: "INR",

@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CarFront, Check, Plus, Search, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
+import { SelectField } from "@/components/Dropdown";
 import { HumanAvatar } from "@/components/HumanAvatar";
 import { PremiumSpinner, ShimmerBox } from "@/components/LoadingPrimitives";
 import { ModalDialog } from "@/components/ModalDialog";
@@ -491,24 +492,24 @@ export function ClientVehiclePicker({
             })}
           </div>
         ) : (
-          <select
+          <SelectField
             id="pol-vehicle"
-            aria-label="Vehicle"
-            required
+            ariaLabel="Vehicle"
             value={selectedVehicleId}
-            onChange={(e) => {
-              onSelectVehicle(e.target.value);
+            placeholder="Select vehicle…"
+            onChange={(val) => {
+              onSelectVehicle(val);
               setIsChangingVehicle(false);
             }}
+            options={[
+              { value: "", label: "Select vehicle…" },
+              ...vehicles.map((v) => ({
+                value: v.id,
+                label: `${formatVehiclePlate(v.registrationNumber, v.isUnregisteredNew)} · ${v.makeAndModel}`,
+              })),
+            ]}
             className="mt-1.5 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)]"
-          >
-            <option value="">Select vehicle…</option>
-            {vehicles.map((v) => (
-              <option key={v.id} value={v.id}>
-                {formatVehiclePlate(v.registrationNumber, v.isUnregisteredNew)} · {v.makeAndModel}
-              </option>
-            ))}
-          </select>
+          />
         )}
       </div>
     </div>
@@ -746,18 +747,20 @@ export function QuickAddVehicleModal({
             <label htmlFor="qv-cat" className="block text-xs font-semibold text-[var(--text-primary)]">
               Category <span className="text-red-600" aria-hidden="true">*</span>
             </label>
-            <select
+            <SelectField
               id="qv-cat"
               name="vehicleCategory"
+              ariaLabel="Category"
               defaultValue="4W_PRIVATE"
-              className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2"
-            >
-              <option value="2W">2-Wheeler</option>
-              <option value="4W_PRIVATE">Private Car</option>
-              <option value="GCV">Commercial GCV</option>
-              <option value="PCV">Passenger PCV</option>
-              <option value="MISC_D">Misc-D</option>
-            </select>
+              options={[
+                { value: "2W", label: "2-Wheeler" },
+                { value: "4W_PRIVATE", label: "Private Car" },
+                { value: "GCV", label: "Commercial GCV" },
+                { value: "PCV", label: "Passenger PCV" },
+                { value: "MISC_D", label: "Misc-D" },
+              ]}
+              className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+            />
           </div>
         </div>
 
@@ -786,19 +789,21 @@ export function QuickAddVehicleModal({
             <label htmlFor="qv-fuel" className="block text-xs font-semibold text-[var(--text-primary)]">
               Fuel
             </label>
-            <select
+            <SelectField
               id="qv-fuel"
               name="fuelType"
+              ariaLabel="Fuel"
               defaultValue="PETROL"
-              className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2"
-            >
-              <option value="PETROL">Petrol</option>
-              <option value="DIESEL">Diesel</option>
-              <option value="CNG">CNG</option>
-              <option value="EV">Electric (EV)</option>
-              <option value="HYBRID">Hybrid</option>
-              <option value="LPG">LPG</option>
-            </select>
+              options={[
+                { value: "PETROL", label: "Petrol" },
+                { value: "DIESEL", label: "Diesel" },
+                { value: "CNG", label: "CNG" },
+                { value: "EV", label: "Electric (EV)" },
+                { value: "HYBRID", label: "Hybrid" },
+                { value: "LPG", label: "LPG" },
+              ]}
+              className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+            />
           </div>
         </div>
 

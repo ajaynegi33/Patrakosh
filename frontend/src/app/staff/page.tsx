@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { FileSpreadsheet, KeyRound, LogOut, ShieldCheck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { SelectField } from "@/components/Dropdown";
 import { HumanAvatar } from "@/components/HumanAvatar";
 import { PremiumSpinner, StaffListSkeleton } from "@/components/LoadingPrimitives";
 import { ConfirmDialog, ModalDialog } from "@/components/ModalDialog";
@@ -434,15 +435,17 @@ function AddStaffDialog({
             <label htmlFor="st-role" className="block text-xs font-semibold text-[var(--text-primary)]">
               Role
             </label>
-            <select
+            <SelectField
               id="st-role"
               name="role"
+              ariaLabel="Role"
               defaultValue="STAFF"
-              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-            >
-              <option value="STAFF">STAFF (No Deletes / No Staff Mgmt)</option>
-              <option value="OWNER">OWNER (Full Access)</option>
-            </select>
+              options={[
+                { value: "STAFF", label: "STAFF (No Deletes / No Staff Mgmt)" },
+                { value: "OWNER", label: "OWNER (Full Access)" },
+              ]}
+              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+            />
           </div>
         </div>
         <div className="field-group">
