@@ -17,6 +17,7 @@ import {
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { DocumentVaultPanel } from "@/components/DocumentVaultPanel";
+import { HumanAvatar } from "@/components/HumanAvatar";
 import { ConfirmDialog, ModalDialog } from "@/components/ModalDialog";
 import { useAuth } from "@/lib/authSession";
 import {
@@ -172,25 +173,28 @@ function ClientDetailViewContent() {
       {/* Client 360° Header Card */}
       <section className="surface-card rounded-2xl p-4 sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="min-w-0">
-            <h1 className="heading-tight break-words text-lg font-bold text-[var(--text-primary)] sm:text-xl">
-              {client.fullName}
-            </h1>
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
-              <span className="tabular-figures font-medium">+91 {client.mobileNumber}</span>
-              {client.city ? <span>{client.city}</span> : null}
-              {client.subAgentName ? (
-                <span className="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
-                  POSP: {client.subAgentName}
-                </span>
+          <div className="flex min-w-0 items-start gap-3">
+            <HumanAvatar seed={client.id} name={client.fullName} size="lg" className="mt-0.5" />
+            <div className="min-w-0">
+              <h1 className="heading-tight break-words text-lg font-bold text-[var(--text-primary)] sm:text-xl">
+                {client.fullName}
+              </h1>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[var(--text-secondary)]">
+                <span className="tabular-figures font-medium">+91 {client.mobileNumber}</span>
+                {client.city ? <span>{client.city}</span> : null}
+                {client.subAgentName ? (
+                  <span className="rounded bg-slate-100 px-2 py-0.5 font-medium text-slate-700">
+                    POSP: {client.subAgentName}
+                  </span>
+                ) : null}
+              </div>
+              {client.address ? (
+                <p className="prose-cap mt-1 text-xs text-slate-500">{client.address}</p>
+              ) : null}
+              {client.notes ? (
+                <p className="prose-cap mt-2 text-xs text-[var(--text-secondary)]">{client.notes}</p>
               ) : null}
             </div>
-            {client.address ? (
-              <p className="prose-cap mt-1 text-xs text-slate-500">{client.address}</p>
-            ) : null}
-            {client.notes ? (
-              <p className="prose-cap mt-2 text-xs text-[var(--text-secondary)]">{client.notes}</p>
-            ) : null}
           </div>
 
           <div className="flex shrink-0 flex-wrap items-center gap-1.5">

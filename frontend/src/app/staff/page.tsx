@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { FileSpreadsheet, KeyRound, Loader2, LogOut, ShieldCheck, UserPlus } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { HumanAvatar } from "@/components/HumanAvatar";
 import { ConfirmDialog, ModalDialog } from "@/components/ModalDialog";
 import { useAuth } from "@/lib/authSession";
 import {
@@ -182,28 +183,31 @@ function StaffAndAccountContent() {
                 const isSelf = member.id === user?.id;
                 return (
                   <li key={member.id} className="flex items-center justify-between gap-3 py-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-sm font-semibold text-[var(--text-primary)]">
-                          {member.fullName}
-                        </span>
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
-                          {member.role}
-                        </span>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                            member.isActive
-                              ? "bg-[#ecfdf5] text-[#059669]"
-                              : "bg-[#fef2f2] text-[#dc2626]"
-                          }`}
-                        >
-                          {member.isActive ? "Active" : "Deactivated"}
-                        </span>
+                    <div className="flex min-w-0 items-center gap-3">
+                      <HumanAvatar seed={member.id} name={member.fullName} size="md" />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-sm font-semibold text-[var(--text-primary)]">
+                            {member.fullName}
+                          </span>
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                            {member.role}
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              member.isActive
+                                ? "bg-[#ecfdf5] text-[#059669]"
+                                : "bg-[#fef2f2] text-[#dc2626]"
+                            }`}
+                          >
+                            {member.isActive ? "Active" : "Deactivated"}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
+                          {member.email}
+                          {member.mobileNumber ? ` · +91 ${member.mobileNumber}` : ""}
+                        </p>
                       </div>
-                      <p className="mt-0.5 text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]">
-                        {member.email}
-                        {member.mobileNumber ? ` · +91 ${member.mobileNumber}` : ""}
-                      </p>
                     </div>
 
                     {!isSelf ? (

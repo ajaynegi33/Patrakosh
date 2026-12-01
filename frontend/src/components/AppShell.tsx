@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { useAuth } from "@/lib/authSession";
+import { HumanAvatar } from "./HumanAvatar";
 import { OmniboxSearchDialog } from "./OmniboxSearchDialog";
 import { PatrakoshLogo } from "./PatrakoshLogo";
 
@@ -24,13 +25,6 @@ const SIDEBAR_STORAGE_KEY = "patrakosh_sidebar_collapsed_v1";
 
 interface AppShellProps {
   children: ReactNode;
-}
-
-function getInitials(fullName: string): string {
-  const parts = fullName.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "PK";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 export function AppShell({ children }: AppShellProps) {
@@ -131,8 +125,6 @@ export function AppShell({ children }: AppShellProps) {
     void signOut().then(() => router.replace("/login"));
   };
 
-  const initials = getInitials(user.fullName);
-
   return (
     <div className="flex min-h-[100dvh] bg-[var(--surface-canvas)]">
       {/* Desktop Pure-White Collapsible Left Sidebar (>= 768px) */}
@@ -230,12 +222,12 @@ export function AppShell({ children }: AppShellProps) {
               collapsed ? "justify-center" : "gap-2.5 px-1"
             }`}
           >
-            <span
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-800 ring-1 ring-emerald-200/80"
+            <HumanAvatar
+              seed={user.id}
+              name={user.fullName}
+              size="md"
               title={`${user.fullName} (${user.role})`}
-            >
-              {initials}
-            </span>
+            />
             {!collapsed ? (
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
@@ -368,9 +360,7 @@ export function AppShell({ children }: AppShellProps) {
 
           <div className="border-t border-[var(--border-subtle)] px-4 py-4">
             <div className="flex items-center gap-2.5">
-              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-800">
-                {initials}
-              </span>
+              <HumanAvatar seed={user.id} name={user.fullName} size="md" />
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
                   {user.fullName}

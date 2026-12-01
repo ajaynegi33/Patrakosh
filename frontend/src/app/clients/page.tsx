@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CarFront, ChevronRight, Loader2, Phone, Plus, Search, Users } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { HumanAvatar } from "@/components/HumanAvatar";
 import { ModalDialog } from "@/components/ModalDialog";
 import { pluralize } from "@/lib/indianFormat";
 import { createClient, listClients, type ClientListItem } from "@/lib/patrakoshApi";
@@ -127,21 +128,24 @@ function ClientsDirectoryContent() {
                 href={`/clients/view?id=${encodeURIComponent(client.id)}`}
                 className="hover-card flex items-center justify-between gap-3 p-3 sm:px-4"
               >
-                <div className="min-w-0 flex-1">
-                  <p className="break-words text-sm font-semibold text-[var(--text-primary)]">
-                    {client.fullName}
-                  </p>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-[var(--text-secondary)]">
-                    <span className="tabular-figures inline-flex items-center gap-1">
-                      <Phone className="h-3 w-3 text-slate-400" />
-                      +91 {client.mobileNumber}
-                    </span>
-                    {client.city ? <span>{client.city}</span> : null}
-                    {client.subAgentName ? (
-                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
-                        {client.subAgentName}
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <HumanAvatar seed={client.id} name={client.fullName} size="md" />
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-sm font-semibold text-[var(--text-primary)]">
+                      {client.fullName}
+                    </p>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-[var(--text-secondary)]">
+                      <span className="tabular-figures inline-flex items-center gap-1">
+                        <Phone className="h-3 w-3 text-slate-400" />
+                        +91 {client.mobileNumber}
                       </span>
-                    ) : null}
+                      {client.city ? <span>{client.city}</span> : null}
+                      {client.subAgentName ? (
+                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
+                          {client.subAgentName}
+                        </span>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
 

@@ -2,7 +2,8 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CarFront, FileText, Loader2, Search, User, X } from "lucide-react";
+import { CarFront, FileText, Loader2, Search, X } from "lucide-react";
+import { HumanAvatar } from "@/components/HumanAvatar";
 import { searchOmnibox, type OmniboxMatch } from "@/lib/patrakoshApi";
 
 interface OmniboxSearchDialogProps {
@@ -175,12 +176,7 @@ export function OmniboxSearchDialog({ isOpen, onClose }: OmniboxSearchDialogProp
         ) : (
           <ul role="listbox" className="space-y-1">
             {matches.map((match, idx) => {
-              const Icon =
-                match.entityType === "VEHICLE"
-                  ? CarFront
-                  : match.entityType === "POLICY"
-                    ? FileText
-                    : User;
+              const Icon = match.entityType === "VEHICLE" ? CarFront : FileText;
               const highlighted = idx === selectedIndex;
               return (
                 <li key={`${match.entityType}-${match.entityId}`} role="option" aria-selected={highlighted}>
@@ -191,10 +187,14 @@ export function OmniboxSearchDialog({ isOpen, onClose }: OmniboxSearchDialogProp
                       highlighted ? "bg-[#ecfdf5] text-[#047857]" : "text-[var(--text-primary)]"
                     }`}
                   >
-                    <Icon
-                      className={`h-4 w-4 shrink-0 ${highlighted ? "text-[#059669]" : "text-stone-400"}`}
-                      aria-hidden="true"
-                    />
+                    {match.entityType === "CLIENT" ? (
+                      <HumanAvatar seed={match.entityId} name={match.title} size="xs" />
+                    ) : (
+                      <Icon
+                        className={`h-4 w-4 shrink-0 ${highlighted ? "text-[#059669]" : "text-stone-400"}`}
+                        aria-hidden="true"
+                      />
+                    )}
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold">{match.title}</p>
                       <p className="truncate text-xs text-[var(--text-secondary)]">

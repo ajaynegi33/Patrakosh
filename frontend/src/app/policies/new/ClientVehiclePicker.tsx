@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { CarFront, Check, Loader2, Plus, Search, UserPlus, X } from "lucide-react";
 import { toast } from "sonner";
+import { HumanAvatar } from "@/components/HumanAvatar";
 import { ModalDialog } from "@/components/ModalDialog";
 import {
   formatCategoryLabel,
@@ -41,13 +42,6 @@ interface ClientVehiclePickerProps {
   onSelectVehicle: (vehicleId: string) => void;
   onRequestNewClient: (initialQuery: string) => void;
   onRequestAddVehicle: () => void;
-}
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "CL";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 export function ClientVehiclePicker({
@@ -138,9 +132,11 @@ export function ClientVehiclePicker({
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
         <div className="flex items-center justify-between gap-2.5 rounded-xl border border-emerald-200 bg-[#ecfdf5]/55 px-3 py-2.5">
           <div className="flex min-w-0 items-center gap-2.5">
-            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-800">
-              {selectedClient ? getInitials(selectedClient.fullName) : "…"}
-            </span>
+            <HumanAvatar
+              seed={selectedClientId}
+              name={selectedClient?.fullName ?? "Client"}
+              size="sm"
+            />
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
                 {selectedClient ? selectedClient.fullName : "Loading client…"}
@@ -222,9 +218,11 @@ export function ClientVehiclePicker({
         {selectedClientId ? (
           <div className="mt-1.5 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-[#ecfdf5]/55 px-3 py-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
-              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-800">
-                {selectedClient ? getInitials(selectedClient.fullName) : "…"}
-              </span>
+              <HumanAvatar
+                seed={selectedClientId}
+                name={selectedClient?.fullName ?? "Client"}
+                size="sm"
+              />
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
                   {selectedClient ? selectedClient.fullName : "Loading client…"}
@@ -347,12 +345,15 @@ export function ClientVehiclePicker({
                           highlighted ? "bg-[#ecfdf5] text-[#047857]" : "text-[var(--text-primary)]"
                         }`}
                       >
-                        <div className="min-w-0">
-                          <p className="truncate text-sm font-semibold">{c.fullName}</p>
-                          <p className="tabular-figures truncate text-xs text-zinc-500">
-                            +91 {c.mobileNumber}
-                            {c.city ? ` · ${c.city}` : ""}
-                          </p>
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <HumanAvatar seed={c.id} name={c.fullName} size="sm" />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold">{c.fullName}</p>
+                            <p className="tabular-figures truncate text-xs text-zinc-500">
+                              +91 {c.mobileNumber}
+                              {c.city ? ` · ${c.city}` : ""}
+                            </p>
+                          </div>
                         </div>
                         <span className="tabular-figures shrink-0 text-[11px] font-medium text-zinc-500">
                           {c.vehicleCount} {c.vehicleCount === 1 ? "vehicle" : "vehicles"}

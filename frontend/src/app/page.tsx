@@ -18,6 +18,7 @@ import {
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { EmptyRenewalsState } from "@/components/EmptyRenewalsState";
+import { HumanAvatar } from "@/components/HumanAvatar";
 import { QuickRenewDialog } from "@/components/QuickRenewDialog";
 import {
   buildWhatsAppReminderText,
@@ -525,21 +526,30 @@ function SplitDeskRenewalsWorkspace() {
                       {formatCategoryLabel(selectedItem.vehicleCategory)}
                     </span>
                   </div>
-                  <h2 className="heading-tight mt-1.5 break-words text-base font-bold text-[var(--text-primary)]">
-                    {selectedItem.clientFullName}
-                  </h2>
-                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
-                    <span className="tabular-figures inline-flex items-center gap-1">
-                      <Phone className="h-3.5 w-3.5 text-slate-400" />
-                      +91 {selectedItem.clientMobileNumber}
-                    </span>
-                    <Link
-                      href={`/clients/view?id=${encodeURIComponent(selectedItem.clientId)}`}
-                      className="inline-flex items-center gap-0.5 font-semibold text-[var(--brand-interactive)] underline"
-                    >
-                      Client 360 &amp; Docs
-                      <ExternalLink className="h-3 w-3" />
-                    </Link>
+                  <div className="mt-2 flex items-center gap-2.5">
+                    <HumanAvatar
+                      seed={selectedItem.clientId}
+                      name={selectedItem.clientFullName}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <h2 className="heading-tight break-words text-base font-bold text-[var(--text-primary)]">
+                        {selectedItem.clientFullName}
+                      </h2>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+                        <span className="tabular-figures inline-flex items-center gap-1">
+                          <Phone className="h-3.5 w-3.5 text-slate-400" />
+                          +91 {selectedItem.clientMobileNumber}
+                        </span>
+                        <Link
+                          href={`/clients/view?id=${encodeURIComponent(selectedItem.clientId)}`}
+                          className="inline-flex items-center gap-0.5 font-semibold text-[var(--brand-interactive)] underline"
+                        >
+                          Client 360 &amp; Docs
+                          <ExternalLink className="h-3 w-3" />
+                        </Link>
+                      </div>
+                    </div>
                   </div>
                 </div>
                 <select
