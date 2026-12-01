@@ -3,10 +3,10 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Check } from "lucide-react";
+import { ArrowLeft, Check, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
-import { formatINR, getTodayISTISO } from "@/lib/indianFormat";
+import { formatIndianDate, formatINR, getTodayISTISO } from "@/lib/indianFormat";
 import {
   createPolicy,
   getClientDetail,
@@ -15,7 +15,11 @@ import {
   type VehicleWithLatestPolicy,
 } from "@/lib/patrakoshApi";
 import { useFormAriaSync } from "@/lib/useFormAriaSync";
-import { ClientVehiclePicker } from "./ClientVehiclePicker";
+import {
+  ClientVehiclePicker,
+  QuickAddClientModal,
+  QuickAddVehicleModal,
+} from "./ClientVehiclePicker";
 import { PolicySummaryRail } from "./PolicySummaryRail";
 
 const FORM_ID = "new-policy-form";
@@ -39,10 +43,15 @@ const INDIAN_MOTOR_INSURERS = [
 
 const TOP_INSURER_CHIPS = INDIAN_MOTOR_INSURERS.slice(0, 6);
 
-const POLICY_TYPES: ReadonlyArray<{ value: PolicyType; label: string; hint: string }> = [
-  { value: "COMPREHENSIVE", label: "Comprehensive", hint: "OD + TP" },
-  { value: "SAOD", label: "Standalone OD", hint: "OD only" },
-  { value: "TP_ONLY", label: "Third-Party", hint: "Liability only" },
+const POLICY_TYPES: ReadonlyArray<{
+  value: PolicyType;
+  label: string;
+  shortLabel: string;
+  hint: string;
+}> = [
+  { value: "COMPREHENSIVE", label: "Comprehensive", shortLabel: "Comprehensive", hint: "OD + TP" },
+  { value: "SAOD", label: "Standalone OD", shortLabel: "SAOD", hint: "OD only" },
+  { value: "TP_ONLY", label: "Third-Party", shortLabel: "Third-Party", hint: "Liability only" },
 ];
 
 const NCB_SLABS = [0, 20, 25, 35, 45, 50] as const;
@@ -69,6 +78,10 @@ function calculateYearsExpiryISO(startISO: string, years: number): string {
   return dt.toISOString().slice(0, 10);
 }
 
+function blurOnWheel(event: React.WheelEvent<HTMLInputElement>): void {
+  event.currentTarget.blur();
+}
+
 export default function NewPolicyPage() {
   return (
     <AppShell>
@@ -86,6 +99,8 @@ function NewPolicyFormContent() {
   const preselectedVehicleId = searchParams.get("vehicleId") ?? "";
 
   const formRef = useRef<HTMLFormElement>(null);
+  const clientSectionRef = useRef<HTMLElement>(null);
+  const insurerInputRef = useRef<HTMLInputElement>(null);
   useFormAriaSync(formRef);
 
   const [selectedClientId, setSelectedClientId] = useState(preselectedClientId);
@@ -96,6 +111,10 @@ function NewPolicyFormContent() {
   const [isLoadingClient, setIsLoadingClient] = useState(false);
   const [vehicles, setVehicles] = useState<VehicleWithLatestPolicy[]>([]);
   const [selectedVehicleId, setSelectedVehicleId] = useState(preselectedVehicleId);
+
+  const [quickClientOpen, setQuickClientOpen] = useState(false);
+  const [quickClientInitialQuery, setQuickClientInitialQuery] = useState("");
+  const [quickVehicleOpen, setQuickVehicleOpen] = useState(false);
 
   const [policyType, setPolicyType] = useState<PolicyType>("COMPREHENSIVE");
   const [insurerName, setInsurerName] = useState("");
@@ -167,6 +186,9 @@ function NewPolicyFormContent() {
   const grossNum = Math.round((netNum + gstNum) * 100) / 100;
 
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) ?? null;
+  const prevPolicy = selectedVehicle?.latestPolicy ?? null;
+  const isGcvVehicle = selectedVehicle?.vehicleCategory === "GCV";
+  const isTwoWheeler = selectedVehicle?.vehicleCategory === "2W";
 
   const toggleAddon = (tag: string) => {
     setSelectedAddons((prev) =>
@@ -175,9 +197,23 @@ function NewPolicyFormContent() {
   };
 
   const applyGcvGst12 = () => {
-    // Indian GCV third-party attracts 12% GST while OD attracts 18% GST.
     const gcvGst = Math.round((odNum * 0.18 + tpNum * 0.12) * 100) / 100;
     setGstOverride(String(gcvGst));
+  };
+
+  const applyPreviousPolicyDefaults = () => {
+    if (!prevPolicy) return;
+    setInsurerName(prevPolicy.insurerName);
+    setPolicyType(prevPolicy.policyType);
+    setNcbPercent(prevPolicy.suggestedNextNcbPercent);
+    setClaimTaken(false);
+    if (prevPolicy.addons?.length) {
+      setSelectedAddons(prevPolicy.addons);
+    }
+    if (prevPolicy.thirdPartyExpiryDate) {
+      setTpExpiryDate(prevPolicy.thirdPartyExpiryDate);
+    }
+    toast.success("Copied insurer and advanced NCB from previous policy");
   };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
@@ -186,6 +222,14 @@ function NewPolicyFormContent() {
 
     if (!selectedClientId || !selectedVehicleId) {
       toast.error("Choose a client and vehicle before saving.");
+      clientSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      return;
+    }
+
+    if (!insurerName.trim()) {
+      toast.error("Enter the insurance company name.");
+      insurerInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      insurerInputRef.current?.focus();
       return;
     }
 
@@ -224,7 +268,7 @@ function NewPolicyFormContent() {
   const backLabel = preselectedClientId ? "Client profile" : "Renewals";
 
   return (
-    <div className="mx-auto max-w-7xl space-y-5">
+    <div className="space-y-4">
       {/* Page Header */}
       <div>
         <Link
@@ -234,16 +278,16 @@ function NewPolicyFormContent() {
           <ArrowLeft className="h-3.5 w-3.5" strokeWidth={1.85} />
           {backLabel}
         </Link>
-        <h1 className="heading-tight mt-2 text-xl font-bold text-[var(--text-primary)] sm:text-2xl">
+        <h1 className="heading-tight mt-1.5 text-xl font-bold text-[var(--text-primary)] sm:text-2xl">
           New motor policy
         </h1>
-        <p className="mt-1 text-xs text-[var(--text-secondary)]">
+        <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
           Record coverage, Indian NCB slab, and premium breakdown.
         </p>
       </div>
 
       {/* Asymmetric 2-Column Workspace (Form + Sticky Live Policy Summary Rail) */}
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_348px] lg:items-start">
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_336px] lg:items-start">
         <form
           id={FORM_ID}
           ref={formRef}
@@ -251,17 +295,18 @@ function NewPolicyFormContent() {
           className="surface-card divide-y divide-[var(--border-subtle)] rounded-2xl"
         >
           {/* Section 1: Client & Vehicle */}
-          <section aria-labelledby="sec-client-vehicle" className="p-4 sm:p-6">
+          <section
+            ref={clientSectionRef}
+            aria-labelledby="sec-client-vehicle"
+            className="p-3 sm:p-4"
+          >
             <h2
               id="sec-client-vehicle"
               className="heading-tight text-sm font-bold text-[var(--text-primary)]"
             >
               Client &amp; vehicle
             </h2>
-            <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              Search an existing owner or add a walk-in client without leaving this page.
-            </p>
-            <div className="mt-4">
+            <div className="mt-3">
               <ClientVehiclePicker
                 selectedClientId={selectedClientId}
                 selectedClient={selectedClient}
@@ -279,15 +324,35 @@ function NewPolicyFormContent() {
                   setSelectedVehicleId("");
                 }}
                 onSelectVehicle={setSelectedVehicleId}
-                onVehicleCreated={(newVehicleId) => {
-                  void loadClientVehicles(selectedClientId, newVehicleId);
+                onRequestNewClient={(initialQuery) => {
+                  setQuickClientInitialQuery(initialQuery);
+                  setQuickClientOpen(true);
                 }}
+                onRequestAddVehicle={() => setQuickVehicleOpen(true)}
               />
             </div>
+
+            {prevPolicy ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-3 py-2 text-xs">
+                <span className="text-[var(--text-secondary)]">
+                  Previous: <strong className="text-[var(--text-primary)]">{prevPolicy.insurerName}</strong>{" "}
+                  · Expired {formatIndianDate(prevPolicy.policyExpiryDate)} · Next NCB{" "}
+                  <strong className="text-[#047857]">{prevPolicy.suggestedNextNcbPercent}%</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={applyPreviousPolicyDefaults}
+                  className="pressable inline-flex min-h-8 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-[var(--brand-interactive)]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  Copy defaults
+                </button>
+              </div>
+            ) : null}
           </section>
 
           {/* Section 2: Policy & Coverage Dates */}
-          <section aria-labelledby="sec-policy-dates" className="space-y-4 p-4 sm:p-6">
+          <section aria-labelledby="sec-policy-dates" className="space-y-3.5 p-3 sm:p-4">
             <div>
               <h2
                 id="sec-policy-dates"
@@ -303,12 +368,12 @@ function NewPolicyFormContent() {
             {/* 3-Way Segmented Policy Type */}
             <div>
               <span className="block text-xs font-semibold text-[var(--text-primary)]">
-                Policy type *
+                Policy type <span className="text-red-600" aria-hidden="true">*</span>
               </span>
               <div
                 role="radiogroup"
                 aria-label="Policy type"
-                className="mt-1.5 grid grid-cols-3 gap-1.5 rounded-xl bg-[var(--surface-muted)] p-1"
+                className="mt-1.5 grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface-muted)] p-1"
               >
                 {POLICY_TYPES.map((option) => {
                   const active = policyType === option.value;
@@ -319,14 +384,19 @@ function NewPolicyFormContent() {
                       role="radio"
                       aria-checked={active}
                       onClick={() => setPolicyType(option.value)}
-                      className={`pressable min-h-11 rounded-lg px-2 py-1.5 text-center ${
+                      className={`pressable min-h-11 rounded-lg px-1.5 py-1.5 text-center sm:px-2 ${
                         active
                           ? "bg-white text-[var(--text-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
                           : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       }`}
                     >
-                      <span className="block text-xs font-semibold">{option.label}</span>
-                      <span className="block text-[10px] text-zinc-500">{option.hint}</span>
+                      <span className="block truncate text-xs font-semibold">
+                        <span className="sm:hidden">{option.shortLabel}</span>
+                        <span className="hidden sm:inline">{option.label}</span>
+                      </span>
+                      <span className="block truncate text-[10px] text-zinc-500">
+                        {option.hint}
+                      </span>
                     </button>
                   );
                 })}
@@ -334,15 +404,16 @@ function NewPolicyFormContent() {
             </div>
 
             {/* Insurer + Policy Number */}
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="field-group">
                 <label
                   htmlFor="pol-insurer"
                   className="block text-xs font-semibold text-[var(--text-primary)]"
                 >
-                  Insurer *
+                  Insurer <span className="text-red-600" aria-hidden="true">*</span>
                 </label>
                 <input
+                  ref={insurerInputRef}
                   id="pol-insurer"
                   name="insurerName"
                   type="text"
@@ -353,7 +424,7 @@ function NewPolicyFormContent() {
                   onChange={(e) => setInsurerName(e.target.value)}
                   data-error="pol-insurer-error"
                   placeholder="HDFC ERGO"
-                  className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)] placeholder:text-zinc-500"
+                  className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)]"
                 />
                 <p id="pol-insurer-error" className="field-error-msg">
                   Enter the insurance company name.
@@ -378,7 +449,7 @@ function NewPolicyFormContent() {
                   type="text"
                   maxLength={64}
                   placeholder="2311204958120300"
-                  className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono uppercase text-[var(--text-primary)] placeholder:font-sans placeholder:normal-case placeholder:text-zinc-500"
+                  className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono uppercase text-[var(--text-primary)] placeholder:font-sans placeholder:normal-case"
                 />
                 <span className="mt-1 block text-[11px] text-[var(--text-secondary)]">
                   Leave blank if the PDF hasn&apos;t arrived yet.
@@ -408,13 +479,13 @@ function NewPolicyFormContent() {
             </div>
 
             {/* Dates + Quick Term Presets */}
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="field-group">
                 <label
                   htmlFor="pol-start"
                   className="block text-xs font-semibold text-[var(--text-primary)]"
                 >
-                  Start date *
+                  Start date <span className="text-red-600" aria-hidden="true">*</span>
                 </label>
                 <input
                   id="pol-start"
@@ -439,7 +510,7 @@ function NewPolicyFormContent() {
                     htmlFor="pol-expiry"
                     className="block text-xs font-semibold text-[var(--text-primary)]"
                   >
-                    Expiry date *
+                    Expiry date <span className="text-red-600" aria-hidden="true">*</span>
                   </label>
                   <div className="flex items-center gap-1">
                     {([1, 3, 5] as const).map((yr) => (
@@ -458,6 +529,7 @@ function NewPolicyFormContent() {
                   id="pol-expiry"
                   type="date"
                   required
+                  min={startDate}
                   value={expiryDate}
                   onChange={(e) => setExpiryDate(e.target.value)}
                   data-error="pol-expiry-error"
@@ -470,7 +542,7 @@ function NewPolicyFormContent() {
             </div>
 
             {isSaod ? (
-              <div className="rounded-xl bg-[var(--surface-canvas)] p-3.5">
+              <div className="rounded-xl bg-[var(--surface-canvas)] p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label
                     htmlFor="pol-tp-expiry"
@@ -482,14 +554,22 @@ function NewPolicyFormContent() {
                     <button
                       type="button"
                       onClick={() => setTpExpiryDate(calculateYearsExpiryISO(startDate, 3))}
-                      className="pressable rounded-md border border-[var(--border-subtle)] bg-white px-2 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)]"
+                      className={`pressable rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                        !isTwoWheeler
+                          ? "border-emerald-200 bg-[#ecfdf5] text-[#047857]"
+                          : "border-[var(--border-subtle)] bg-white text-[var(--text-secondary)]"
+                      }`}
                     >
                       +3 yr car
                     </button>
                     <button
                       type="button"
                       onClick={() => setTpExpiryDate(calculateYearsExpiryISO(startDate, 5))}
-                      className="pressable rounded-md border border-[var(--border-subtle)] bg-white px-2 py-0.5 text-[11px] font-semibold text-[var(--text-secondary)]"
+                      className={`pressable rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                        isTwoWheeler
+                          ? "border-emerald-200 bg-[#ecfdf5] text-[#047857]"
+                          : "border-[var(--border-subtle)] bg-white text-[var(--text-secondary)]"
+                      }`}
                     >
                       +5 yr 2W
                     </button>
@@ -499,6 +579,7 @@ function NewPolicyFormContent() {
                   id="pol-tp-expiry"
                   name="thirdPartyExpiryDate"
                   type="date"
+                  min={startDate}
                   value={tpExpiryDate}
                   onChange={(e) => setTpExpiryDate(e.target.value)}
                   className="tabular-figures mt-2 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 sm:w-64"
@@ -509,7 +590,7 @@ function NewPolicyFormContent() {
 
           {/* Section 3: Valuation, NCB & Add-ons (Hidden for TP_ONLY) */}
           {!isTpOnly ? (
-            <section aria-labelledby="sec-valuation" className="space-y-4 p-4 sm:p-6">
+            <section aria-labelledby="sec-valuation" className="space-y-3.5 p-3 sm:p-4">
               <div>
                 <h2
                   id="sec-valuation"
@@ -522,7 +603,7 @@ function NewPolicyFormContent() {
                 </p>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div>
                   <div className="flex items-baseline justify-between gap-2">
                     <label
@@ -540,7 +621,7 @@ function NewPolicyFormContent() {
                   <div className="relative mt-1">
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-zinc-500"
+                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-zinc-400"
                     >
                       ₹
                     </span>
@@ -552,9 +633,10 @@ function NewPolicyFormContent() {
                       min="0"
                       step="1"
                       value={idvInput}
+                      onWheel={blurOnWheel}
                       onChange={(e) => setIdvInput(e.target.value)}
                       placeholder="650000"
-                      className="tabular-figures min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-7 pr-3 text-[var(--text-primary)] placeholder:text-zinc-500"
+                      className="tabular-figures min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-7 pr-3 text-[var(--text-primary)]"
                     />
                   </div>
                 </div>
@@ -614,7 +696,7 @@ function NewPolicyFormContent() {
                 <span className="block text-xs font-semibold text-[var(--text-primary)]">
                   Add-ons
                 </span>
-                <div className="mt-2 flex flex-wrap gap-1.5">
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {COMMON_MOTOR_ADDONS.map((tag) => {
                     const active = selectedAddons.includes(tag);
                     return (
@@ -640,7 +722,7 @@ function NewPolicyFormContent() {
           ) : null}
 
           {/* Section 4: Premium & Notes */}
-          <section aria-labelledby="sec-premium" className="space-y-4 p-4 sm:p-6">
+          <section aria-labelledby="sec-premium" className="space-y-3.5 p-3 sm:p-4">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <h2
@@ -663,11 +745,15 @@ function NewPolicyFormContent() {
                     Reset 18% GST
                   </button>
                 ) : null}
-                {!isSaod && tpNum > 0 ? (
+                {!isSaod && (tpNum > 0 || isGcvVehicle) ? (
                   <button
                     type="button"
                     onClick={applyGcvGst12}
-                    className="pressable rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    className={`pressable rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                      isGcvVehicle
+                        ? "border-emerald-200 bg-[#ecfdf5] text-[#047857]"
+                        : "border-[var(--border-subtle)] bg-[var(--surface-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    }`}
                   >
                     12% GCV TP
                   </button>
@@ -675,19 +761,26 @@ function NewPolicyFormContent() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {!isTpOnly ? (
                 <div>
-                  <label
-                    htmlFor="pol-od"
-                    className="block text-xs font-semibold text-[var(--text-primary)]"
-                  >
-                    Own damage (OD)
-                  </label>
+                  <div className="flex items-baseline justify-between gap-1">
+                    <label
+                      htmlFor="pol-od"
+                      className="text-xs font-semibold text-[var(--text-primary)]"
+                    >
+                      Own damage (OD)
+                    </label>
+                    {odNum > 0 ? (
+                      <span className="tabular-figures text-[11px] font-medium text-zinc-500">
+                        {formatINR(odNum)}
+                      </span>
+                    ) : null}
+                  </div>
                   <div className="relative mt-1">
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-zinc-500"
+                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-zinc-400"
                     >
                       ₹
                     </span>
@@ -698,9 +791,10 @@ function NewPolicyFormContent() {
                       min="0"
                       step="0.01"
                       value={odPremium}
+                      onWheel={blurOnWheel}
                       onChange={(e) => setOdPremium(e.target.value)}
                       placeholder="0"
-                      className="tabular-figures min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-7 pr-3 text-[var(--text-primary)] placeholder:text-zinc-500"
+                      className="tabular-figures min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-7 pr-3 text-[var(--text-primary)]"
                     />
                   </div>
                 </div>
@@ -708,16 +802,23 @@ function NewPolicyFormContent() {
 
               {!isSaod ? (
                 <div>
-                  <label
-                    htmlFor="pol-tp"
-                    className="block text-xs font-semibold text-[var(--text-primary)]"
-                  >
-                    Third-party (TP)
-                  </label>
+                  <div className="flex items-baseline justify-between gap-1">
+                    <label
+                      htmlFor="pol-tp"
+                      className="text-xs font-semibold text-[var(--text-primary)]"
+                    >
+                      Third-party (TP)
+                    </label>
+                    {tpNum > 0 ? (
+                      <span className="tabular-figures text-[11px] font-medium text-zinc-500">
+                        {formatINR(tpNum)}
+                      </span>
+                    ) : null}
+                  </div>
                   <div className="relative mt-1">
                     <span
                       aria-hidden="true"
-                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-zinc-500"
+                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-zinc-400"
                     >
                       ₹
                     </span>
@@ -728,9 +829,10 @@ function NewPolicyFormContent() {
                       min="0"
                       step="0.01"
                       value={tpPremium}
+                      onWheel={blurOnWheel}
                       onChange={(e) => setTpPremium(e.target.value)}
                       placeholder="0"
-                      className="tabular-figures min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-7 pr-3 text-[var(--text-primary)] placeholder:text-zinc-500"
+                      className="tabular-figures min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-7 pr-3 text-[var(--text-primary)]"
                     />
                   </div>
                 </div>
@@ -746,7 +848,7 @@ function NewPolicyFormContent() {
                 <div className="relative mt-1">
                   <span
                     aria-hidden="true"
-                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-zinc-500"
+                    className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-zinc-400"
                   >
                     ₹
                   </span>
@@ -757,9 +859,10 @@ function NewPolicyFormContent() {
                     min="0"
                     step="0.01"
                     value={gstOverride}
+                    onWheel={blurOnWheel}
                     onChange={(e) => setGstOverride(e.target.value)}
                     placeholder={String(autoGst18)}
-                    className="tabular-figures min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-7 pr-3 text-[var(--text-primary)] placeholder:text-zinc-500"
+                    className="tabular-figures min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-7 pr-3 text-[var(--text-primary)]"
                   />
                 </div>
               </div>
@@ -778,7 +881,7 @@ function NewPolicyFormContent() {
                 rows={2}
                 maxLength={1000}
                 placeholder="Prefers evening WhatsApp reminder before renewal"
-                className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)] placeholder:text-zinc-500"
+                className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)]"
               />
             </div>
           </section>
@@ -806,6 +909,35 @@ function NewPolicyFormContent() {
           isSaving={isSaving}
         />
       </div>
+
+      {/* Sibling Quick-Add Modals (outside <form> + portaled to document.body — zero nested <form>) */}
+      <QuickAddClientModal
+        isOpen={quickClientOpen}
+        initialQuery={quickClientInitialQuery}
+        onClose={() => setQuickClientOpen(false)}
+        onCreated={(created) => {
+          setSelectedClient({
+            id: created.id,
+            fullName: created.fullName,
+            mobileNumber: created.mobileNumber,
+            city: created.city,
+            subAgentName: created.subAgentName,
+          });
+          setSelectedClientId(created.id);
+          setQuickClientInitialQuery("");
+        }}
+      />
+
+      {selectedClientId ? (
+        <QuickAddVehicleModal
+          clientId={selectedClientId}
+          isOpen={quickVehicleOpen}
+          onClose={() => setQuickVehicleOpen(false)}
+          onCreated={(newVehicleId) => {
+            void loadClientVehicles(selectedClientId, newVehicleId);
+          }}
+        />
+      ) : null}
     </div>
   );
 }

@@ -39,7 +39,8 @@ interface ClientVehiclePickerProps {
   }) => void;
   onClearClient: () => void;
   onSelectVehicle: (vehicleId: string) => void;
-  onVehicleCreated: (vehicleId: string) => void;
+  onRequestNewClient: (initialQuery: string) => void;
+  onRequestAddVehicle: () => void;
 }
 
 function getInitials(name: string): string {
@@ -58,7 +59,8 @@ export function ClientVehiclePicker({
   onSelectClient,
   onClearClient,
   onSelectVehicle,
-  onVehicleCreated,
+  onRequestNewClient,
+  onRequestAddVehicle,
 }: ClientVehiclePickerProps) {
   const listboxId = useId();
   const comboboxContainerRef = useRef<HTMLDivElement>(null);
@@ -68,9 +70,13 @@ export function ClientVehiclePicker({
   const [isSearchingClients, setIsSearchingClients] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [isChangingVehicle, setIsChangingVehicle] = useState(false);
 
-  const [quickClientOpen, setQuickClientOpen] = useState(false);
-  const [quickVehicleOpen, setQuickVehicleOpen] = useState(false);
+  const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) ?? null;
+
+  useEffect(() => {
+    setIsChangingVehicle(false);
+  }, [selectedClientId, selectedVehicleId]);
 
   useEffect(() => {
     if (selectedClientId || !dropdownOpen) return;
@@ -126,8 +132,72 @@ export function ClientVehiclePicker({
     setDropdownOpen(false);
   };
 
+  // Compact 2-tile summary bar once BOTH client & vehicle are selected (reclaims ~180px)
+  if (selectedClientId && selectedVehicle && !isChangingVehicle) {
+    return (
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        <div className="flex items-center justify-between gap-2.5 rounded-xl border border-emerald-200 bg-[#ecfdf5]/55 px-3 py-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-800">
+              {selectedClient ? getInitials(selectedClient.fullName) : "…"}
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
+                {selectedClient ? selectedClient.fullName : "Loading client…"}
+              </p>
+              {selectedClient ? (
+                <p className="tabular-figures truncate text-xs text-[var(--text-secondary)]">
+                  +91 {selectedClient.mobileNumber}
+                  {selectedClient.city ? ` · ${selectedClient.city}` : ""}
+                </p>
+              ) : null}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              onClearClient();
+              setDropdownOpen(true);
+            }}
+            aria-label="Change selected client"
+            className="pressable inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-zinc-700"
+          >
+            Change
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-2.5 rounded-xl border border-emerald-200 bg-[#ecfdf5]/55 px-3 py-2.5">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="rounded border border-zinc-300 bg-white px-1.5 py-0.5 font-mono text-xs font-bold text-[var(--text-primary)]">
+                {formatVehiclePlate(
+                  selectedVehicle.registrationNumber,
+                  selectedVehicle.isUnregisteredNew,
+                )}
+              </span>
+              <span className="text-[11px] font-medium text-zinc-500">
+                {formatCategoryLabel(selectedVehicle.vehicleCategory)}
+              </span>
+            </div>
+            <p className="mt-0.5 truncate text-xs font-semibold text-[var(--text-primary)]">
+              {selectedVehicle.makeAndModel}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsChangingVehicle(true)}
+            aria-label="Change selected vehicle"
+            className="pressable inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-zinc-700"
+          >
+            Change
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {/* Client Combobox or Selected Client Card */}
       <div>
         <div className="flex items-center justify-between gap-2">
@@ -135,20 +205,22 @@ export function ClientVehiclePicker({
             htmlFor="pol-client-search"
             className="text-xs font-semibold text-[var(--text-primary)]"
           >
-            Client *
+            Client <span className="text-red-600" aria-hidden="true">*</span>
           </label>
-          <button
-            type="button"
-            onClick={() => setQuickClientOpen(true)}
-            className="pressable inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[var(--brand-interactive)] hover:bg-[#ecfdf5]"
-          >
-            <UserPlus className="h-3.5 w-3.5" strokeWidth={1.85} />
-            New client
-          </button>
+          {!selectedClientId ? (
+            <button
+              type="button"
+              onClick={() => onRequestNewClient(clientSearch)}
+              className="pressable inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[var(--brand-interactive)] hover:bg-[#ecfdf5]"
+            >
+              <UserPlus className="h-3.5 w-3.5" strokeWidth={1.85} />
+              New client
+            </button>
+          ) : null}
         </div>
 
         {selectedClientId ? (
-          <div className="mt-1.5 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-[#ecfdf5]/60 px-3.5 py-2.5">
+          <div className="mt-1.5 flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-[#ecfdf5]/55 px-3 py-2.5">
             <div className="flex min-w-0 items-center gap-2.5">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-800">
                 {selectedClient ? getInitials(selectedClient.fullName) : "…"}
@@ -173,9 +245,8 @@ export function ClientVehiclePicker({
                 setDropdownOpen(true);
               }}
               aria-label="Change selected client"
-              className="pressable inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-zinc-700"
+              className="pressable inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-zinc-700"
             >
-              <X className="h-3.5 w-3.5" />
               Change
             </button>
           </div>
@@ -218,7 +289,7 @@ export function ClientVehiclePicker({
                   }
                 }}
                 placeholder="Search by name or 10-digit mobile"
-                className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-9 pr-9 text-[var(--text-primary)] placeholder:text-zinc-500"
+                className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-9 pr-9 text-[var(--text-primary)]"
               />
               {clientSearch ? (
                 <button
@@ -254,7 +325,7 @@ export function ClientVehiclePicker({
                       type="button"
                       onClick={() => {
                         setDropdownOpen(false);
-                        setQuickClientOpen(true);
+                        onRequestNewClient(clientSearch);
                       }}
                       className="font-semibold text-[var(--brand-interactive)] underline"
                     >
@@ -299,21 +370,34 @@ export function ClientVehiclePicker({
       {/* Vehicle Selector */}
       <div>
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-[var(--text-primary)]">Vehicle *</span>
+          <span className="text-xs font-semibold text-[var(--text-primary)]">
+            Vehicle <span className="text-red-600" aria-hidden="true">*</span>
+          </span>
           {selectedClientId ? (
-            <button
-              type="button"
-              onClick={() => setQuickVehicleOpen(true)}
-              className="pressable inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[var(--brand-interactive)] hover:bg-[#ecfdf5]"
-            >
-              <Plus className="h-3.5 w-3.5" strokeWidth={2} />
-              Add vehicle
-            </button>
+            <div className="flex items-center gap-1.5">
+              {isChangingVehicle && selectedVehicle ? (
+                <button
+                  type="button"
+                  onClick={() => setIsChangingVehicle(false)}
+                  className="pressable inline-flex min-h-8 items-center rounded-lg px-2 text-xs font-semibold text-zinc-600 hover:bg-zinc-100"
+                >
+                  Done
+                </button>
+              ) : null}
+              <button
+                type="button"
+                onClick={onRequestAddVehicle}
+                className="pressable inline-flex min-h-8 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-[var(--brand-interactive)] hover:bg-[#ecfdf5]"
+              >
+                <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                Add vehicle
+              </button>
+            </div>
           ) : null}
         </div>
 
         {!selectedClientId ? (
-          <p className="mt-1.5 rounded-xl border border-dashed border-zinc-300 bg-[var(--surface-canvas)] px-3.5 py-3 text-xs text-[var(--text-secondary)]">
+          <p className="mt-1.5 rounded-xl border border-dashed border-zinc-300 bg-[var(--surface-canvas)] px-3 py-2.5 text-xs text-[var(--text-secondary)]">
             Select a client above to choose or add a vehicle.
           </p>
         ) : isLoadingClient ? (
@@ -326,14 +410,14 @@ export function ClientVehiclePicker({
             <div className="h-16 animate-pulse rounded-xl bg-zinc-100" />
           </div>
         ) : vehicles.length === 0 ? (
-          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-zinc-300 bg-[var(--surface-canvas)] px-3.5 py-3">
-            <div className="flex items-center gap-2.5 text-xs text-[var(--text-secondary)]">
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-dashed border-zinc-300 bg-[var(--surface-canvas)] px-3 py-2.5">
+            <div className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
               <CarFront className="h-4 w-4 shrink-0 text-zinc-400" />
               <span>This client has no vehicles yet.</span>
             </div>
             <button
               type="button"
-              onClick={() => setQuickVehicleOpen(true)}
+              onClick={onRequestAddVehicle}
               className="pressable inline-flex min-h-9 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-3 text-xs font-semibold text-[var(--text-primary)]"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -354,8 +438,11 @@ export function ClientVehiclePicker({
                   type="button"
                   role="radio"
                   aria-checked={selected}
-                  onClick={() => onSelectVehicle(v.id)}
-                  className={`pressable flex min-h-16 items-start justify-between gap-2 rounded-xl border p-3 text-left ${
+                  onClick={() => {
+                    onSelectVehicle(v.id);
+                    setIsChangingVehicle(false);
+                  }}
+                  className={`pressable flex min-h-16 items-start justify-between gap-2 rounded-xl border p-2.5 text-left ${
                     selected
                       ? "border-[#059669] bg-[#ecfdf5]/60 ring-1 ring-[#059669]/25"
                       : "hover-card border-[var(--border-subtle)] bg-white"
@@ -399,7 +486,10 @@ export function ClientVehiclePicker({
             aria-label="Vehicle"
             required
             value={selectedVehicleId}
-            onChange={(e) => onSelectVehicle(e.target.value)}
+            onChange={(e) => {
+              onSelectVehicle(e.target.value);
+              setIsChangingVehicle(false);
+            }}
             className="mt-1.5 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)]"
           >
             <option value="">Select vehicle…</option>
@@ -411,38 +501,11 @@ export function ClientVehiclePicker({
           </select>
         )}
       </div>
-
-      {/* Inline Quick Add Client Modal */}
-      <QuickAddClientModal
-        isOpen={quickClientOpen}
-        initialQuery={clientSearch}
-        onClose={() => setQuickClientOpen(false)}
-        onCreated={(created) => {
-          onSelectClient({
-            id: created.id,
-            fullName: created.fullName,
-            mobileNumber: created.mobileNumber,
-            city: created.city,
-            subAgentName: created.subAgentName,
-          });
-          setClientSearch("");
-        }}
-      />
-
-      {/* Inline Quick Add Vehicle Modal */}
-      {selectedClientId ? (
-        <QuickAddVehicleModal
-          clientId={selectedClientId}
-          isOpen={quickVehicleOpen}
-          onClose={() => setQuickVehicleOpen(false)}
-          onCreated={onVehicleCreated}
-        />
-      ) : null}
     </div>
   );
 }
 
-function QuickAddClientModal({
+export function QuickAddClientModal({
   isOpen,
   initialQuery,
   onClose,
@@ -462,6 +525,7 @@ function QuickAddClientModal({
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    event.stopPropagation();
     if (isSaving) return;
     const form = event.currentTarget;
     const fd = new FormData(form);
@@ -492,10 +556,10 @@ function QuickAddClientModal({
       subtitle="Add the vehicle owner and continue recording the policy."
       maxWidth={460}
     >
-      <form ref={formRef} onSubmit={handleSubmit} className="space-y-3.5 p-5">
+      <form ref={formRef} onSubmit={handleSubmit} className="space-y-3.5 p-4 sm:p-5">
         <div className="field-group">
           <label htmlFor="qc-name" className="block text-xs font-semibold text-[var(--text-primary)]">
-            Full name *
+            Full name <span className="text-red-600" aria-hidden="true">*</span>
           </label>
           <input
             id="qc-name"
@@ -517,7 +581,7 @@ function QuickAddClientModal({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="field-group">
             <label htmlFor="qc-mobile" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Mobile (+91) *
+              Mobile (+91) <span className="text-red-600" aria-hidden="true">*</span>
             </label>
             <input
               id="qc-mobile"
@@ -578,7 +642,7 @@ function QuickAddClientModal({
   );
 }
 
-function QuickAddVehicleModal({
+export function QuickAddVehicleModal({
   clientId,
   isOpen,
   onClose,
@@ -596,6 +660,7 @@ function QuickAddVehicleModal({
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    event.stopPropagation();
     if (isSaving) return;
     const form = event.currentTarget;
     const fd = new FormData(form);
@@ -631,7 +696,7 @@ function QuickAddVehicleModal({
       subtitle="Vehicle will be selected for this policy automatically."
       maxWidth={480}
     >
-      <form ref={formRef} onSubmit={handleSubmit} className="space-y-3.5 p-5">
+      <form ref={formRef} onSubmit={handleSubmit} className="space-y-3.5 p-4 sm:p-5">
         <label className="flex min-h-9 cursor-pointer items-center gap-2 text-xs font-medium text-[var(--text-secondary)]">
           <input
             type="checkbox"
@@ -645,7 +710,12 @@ function QuickAddVehicleModal({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="field-group">
             <label htmlFor="qv-rc" className="block text-xs font-semibold text-[var(--text-primary)]">
-              RC number {isNewVehicle ? "(optional)" : "*"}
+              RC number{" "}
+              {isNewVehicle ? (
+                "(optional)"
+              ) : (
+                <span className="text-red-600" aria-hidden="true">*</span>
+              )}
             </label>
             <input
               id="qv-rc"
@@ -664,7 +734,7 @@ function QuickAddVehicleModal({
 
           <div>
             <label htmlFor="qv-cat" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Category *
+              Category <span className="text-red-600" aria-hidden="true">*</span>
             </label>
             <select
               id="qv-cat"
@@ -684,7 +754,7 @@ function QuickAddVehicleModal({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="field-group">
             <label htmlFor="qv-model" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Make &amp; model *
+              Make &amp; model <span className="text-red-600" aria-hidden="true">*</span>
             </label>
             <input
               id="qv-model"

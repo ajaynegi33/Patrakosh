@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, type MouseEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Loader2, X } from "lucide-react";
 
 interface ModalDialogProps {
@@ -58,9 +59,9 @@ export function ModalDialog({
     }
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
@@ -72,7 +73,7 @@ export function ModalDialog({
       className="patrakosh-dialog"
       style={{ width: `min(${maxWidth}px, calc(100vw - 20px))` }}
     >
-      <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-5 py-4">
+      <div className="flex items-start justify-between gap-3 border-b border-[var(--border-subtle)] px-4 py-3.5 sm:px-5 sm:py-4">
         <div className="min-w-0">
           <h2 id={titleId} className="heading-tight text-base font-bold text-[var(--text-primary)]">
             {title}
@@ -89,7 +90,8 @@ export function ModalDialog({
         </button>
       </div>
       {children}
-    </dialog>
+    </dialog>,
+    document.body,
   );
 }
 

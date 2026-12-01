@@ -78,8 +78,8 @@ export function PolicySummaryRail({
   if (!insurerName.trim()) missingSteps.push("Enter insurer name");
 
   return (
-    <aside aria-label="Live policy summary" className="lg:sticky lg:top-6">
-      <div className="surface-card rounded-2xl p-5">
+    <aside aria-label="Live policy summary" className="lg:sticky lg:top-5">
+      <div className="surface-card rounded-2xl p-3.5 sm:p-4">
         <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3.5">
           <h2 className="heading-tight text-sm font-bold text-[var(--text-primary)]">
             Policy summary

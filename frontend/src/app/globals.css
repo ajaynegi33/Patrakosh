@@ -58,6 +58,13 @@ select {
   font-size: 16px;
 }
 
+/* Lighter, unmistakably-placeholder text so empty inputs never look pre-filled */
+input::placeholder,
+textarea::placeholder {
+  color: #9ca3af;
+  opacity: 1;
+}
+
 /* Hide browser-native blue/black search clear icon so only our custom clear button renders */
 input[type="search"]::-webkit-search-decoration,
 input[type="search"]::-webkit-search-cancel-button,
@@ -144,23 +151,23 @@ a,
   display: none;
 }
 
-/* Bounded content area: tight 10px mobile padding, airy desktop spacing */
+/* Bounded content area: tighter side padding so more agency data fits cleanly on mobile & desktop */
 .patrakosh-container {
   width: 100%;
-  max-width: 1320px;
+  max-width: 1460px;
   margin-inline: auto;
-  padding-inline: 10px;
+  padding-inline: 8px;
 }
 
 @media (min-width: 640px) {
   .patrakosh-container {
-    padding-inline: 20px;
+    padding-inline: 14px;
   }
 }
 
 @media (min-width: 1024px) {
   .patrakosh-container {
-    padding-inline: 28px;
+    padding-inline: 18px;
   }
 }
 
