@@ -1,21 +1,21 @@
 @import "tailwindcss";
 
 :root {
-  /* Patrakosh — Warm Paper & Deep Emerald Palette (Zero Dark Blue) */
-  --brand-primary: #18181b;
-  --brand-primary-hover: #27272a;
+  /* Patrakosh — Crisp Neutral & Deep Emerald System */
+  --brand-primary: #059669;
+  --brand-primary-hover: #047857;
   --brand-interactive: #047857;
   --brand-accent: #059669;
   --brand-accent-soft: #ecfdf5;
-  --brand-warm: #ea580c;
+  --brand-warm: #d97706;
 
-  --surface-canvas: #f7f7f4;
+  --surface-canvas: #f8f9fa;
   --surface-card: #ffffff;
-  --surface-muted: #f2f1ec;
-  --border-subtle: #e7e5e0;
+  --surface-muted: #f3f4f6;
+  --border-subtle: #e5e7eb;
 
-  --text-primary: #18181b;
-  --text-secondary: #57534e;
+  --text-primary: #111827;
+  --text-secondary: #52525b;
 
   --status-active: #059669;
   --status-active-bg: #ecfdf5;
@@ -58,12 +58,21 @@ select {
   font-size: 16px;
 }
 
+/* Hide browser-native blue/black search clear icon so only our custom clear button renders */
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-results-button,
+input[type="search"]::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
 /* Global select normalization: keeps dropdown chevron cleanly inside every box across all OS/browsers */
 select {
   appearance: none;
   -webkit-appearance: none;
   padding-right: 2.35rem !important;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2357534e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2352525b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 0.7rem center;
   background-size: 16px 16px;
@@ -73,11 +82,20 @@ select::-ms-expand {
   display: none;
 }
 
-/* Crisp emerald focus-visible rings on form controls */
-:is(input, textarea, select):focus-visible {
-  outline: 2px solid rgba(5, 150, 105, 0.28);
-  outline-offset: 0px;
-  border-color: var(--brand-accent);
+/* Calm neutral focus on bordered form controls (no colored glow or shadow) */
+:is(input, textarea, select):not([data-bare-input]):focus,
+:is(input, textarea, select):not([data-bare-input]):focus-visible {
+  outline: none;
+  box-shadow: none;
+  border-color: #a1a1aa;
+}
+
+/* Borderless command/modal inputs never show focus boxes or outlines */
+[data-bare-input]:focus,
+[data-bare-input]:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
 }
 
 /* Validate only after user interaction (modern-web-guidance: validate-input-after-interaction) */
@@ -108,11 +126,11 @@ a,
   -webkit-touch-callout: none;
 }
 
-/* Elevated Warm Paper card surface */
+/* Elevated crisp white card surface with true neutral grey shadow */
 .surface-card {
   background-color: var(--surface-card);
   border: 1px solid var(--border-subtle);
-  box-shadow: 0 1px 2px rgba(24, 24, 27, 0.04);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 /* Smooth horizontal swipeable filter rail on mobile */
@@ -176,13 +194,17 @@ a,
   }
 
   .hover-card:hover {
-    border-color: #d6d3cd;
-    background-color: #fcfcfa;
+    border-color: #d1d5db;
+    background-color: #fafafa;
   }
 
   .sidebar-link:hover {
-    background-color: #f4f3ef;
-    color: #18181b;
+    background-color: #f3f4f6;
+    color: #111827;
+  }
+
+  .btn-primary-hover:hover {
+    background-color: var(--brand-primary-hover);
   }
 }
 
@@ -205,7 +227,7 @@ dialog.patrakosh-dialog:modal {
   border-radius: 18px;
   background: var(--surface-card);
   color: var(--text-primary);
-  box-shadow: 0 24px 56px rgba(24, 24, 27, 0.18);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.14);
   width: min(540px, calc(100vw - 20px));
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
@@ -224,7 +246,7 @@ dialog.patrakosh-dialog:modal {
 dialog.patrakosh-dialog::backdrop {
   overflow: hidden;
   overscroll-behavior: contain;
-  background-color: rgba(24, 24, 27, 0.44);
+  background-color: rgba(0, 0, 0, 0.36);
   backdrop-filter: blur(3px);
 }
 
@@ -282,7 +304,7 @@ dialog.patrakosh-dialog::backdrop {
     justify-content: space-between;
     gap: 10px;
     padding: 8px 12px;
-    border-bottom: 1px solid #f2f1ec;
+    border-bottom: 1px solid #f3f4f6;
   }
 
   .ledger-table tbody td:last-child {

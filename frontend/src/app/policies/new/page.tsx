@@ -529,7 +529,7 @@ function NewPolicyFormContent() {
             <span className="tabular-figures text-[var(--text-secondary)]">
               Net {formatINR(netNum, true)} + GST {formatINR(gstNum, true)}
             </span>
-            <span className="tabular-figures text-sm font-bold text-[var(--brand-primary)]">
+            <span className="tabular-figures text-sm font-bold text-[var(--text-primary)]">
               Gross {formatINR(grossNum, true)}
             </span>
           </div>
@@ -552,12 +552,12 @@ function NewPolicyFormContent() {
         <button
           type="submit"
           disabled={isSaving}
-          className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
+          className="pressable btn-primary-hover inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
         >
           {isSaving ? (
             <Loader2 className="h-4 w-4 animate-spin" />
           ) : (
-            <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+            <CheckCircle2 className="h-4 w-4" />
           )}
           Save Motor Policy
         </button>

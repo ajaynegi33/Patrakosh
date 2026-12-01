@@ -241,9 +241,9 @@ function ClientDetailViewContent() {
           <button
             type="button"
             onClick={() => setAddVehicleOpen(true)}
-            className="pressable inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3.5 text-xs font-semibold text-white"
+            className="pressable btn-primary-hover inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3.5 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
           >
-            <Plus className="h-4 w-4 text-emerald-400" />
+            <Plus className="h-4 w-4" strokeWidth={2.2} />
             Add Vehicle
           </button>
         </div>
@@ -290,7 +290,7 @@ function ClientDetailViewContent() {
                         <span className="font-semibold text-[var(--text-primary)]">
                           {vehicle.latestPolicy.insurerName}
                         </span>
-                        <span className="tabular-figures font-bold text-[var(--brand-primary)]">
+                        <span className="tabular-figures font-bold text-[var(--text-primary)]">
                           {formatINR(vehicle.latestPolicy.grossPremiumInr)}
                         </span>
                       </div>
@@ -308,9 +308,9 @@ function ClientDetailViewContent() {
                 <div className="mt-3 flex flex-wrap items-center gap-1.5">
                   <Link
                     href={`/policies/new?clientId=${encodeURIComponent(client.id)}&vehicleId=${encodeURIComponent(vehicle.id)}`}
-                    className="pressable inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-[var(--brand-primary)] px-3 text-xs font-semibold text-white"
+                    className="pressable btn-primary-hover inline-flex min-h-10 flex-1 items-center justify-center gap-1 rounded-xl bg-[var(--brand-primary)] px-3 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
                   >
-                    <Plus className="h-3.5 w-3.5 text-emerald-400" />
+                    <Plus className="h-3.5 w-3.5" strokeWidth={2.2} />
                     Add Policy
                   </Link>
                   <button
@@ -1348,7 +1348,7 @@ function VehiclePoliciesDialog({
                     </div>
 
                     <div className="flex shrink-0 items-center gap-1.5">
-                      <span className="tabular-figures mr-1 text-sm font-bold text-[var(--brand-primary)]">
+                      <span className="tabular-figures mr-1 text-sm font-bold text-[var(--text-primary)]">
                         {formatINR(pol.grossPremiumInr)}
                       </span>
                       <button

@@ -7,8 +7,8 @@ export default function manifest(): MetadataRoute.Manifest {
     description: "Fast, mobile-native motor insurance renewal and private document vault for Indian agencies.",
     start_url: "/",
     display: "standalone",
-    background_color: "#f7f7f4",
-    theme_color: "#f7f7f4",
+    background_color: "#f8f9fa",
+    theme_color: "#f8f9fa",
     icons: [
       {
         src: "/icon.svg",

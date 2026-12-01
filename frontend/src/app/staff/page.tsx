@@ -167,9 +167,9 @@ function StaffAndAccountContent() {
             <button
               type="button"
               onClick={() => setAddStaffOpen(true)}
-              className="pressable inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3.5 text-xs font-semibold text-white"
+              className="pressable btn-primary-hover inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-3.5 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
             >
-              <UserPlus className="h-4 w-4 text-emerald-400" />
+              <UserPlus className="h-4 w-4" />
               Add Staff
             </button>
           </div>
@@ -282,12 +282,12 @@ function StaffAndAccountContent() {
             <button
               type="submit"
               disabled={isUpdatingPassword}
-              className="pressable inline-flex min-h-10 items-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white disabled:opacity-60"
+              className="pressable btn-primary-hover inline-flex min-h-10 items-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
             >
               {isUpdatingPassword ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <ShieldCheck className="h-4 w-4 text-emerald-400" />
+                <ShieldCheck className="h-4 w-4" />
               )}
               Update Password
             </button>

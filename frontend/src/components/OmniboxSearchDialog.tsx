@@ -132,6 +132,7 @@ export function OmniboxSearchDialog({ isOpen, onClose }: OmniboxSearchDialogProp
         <input
           ref={inputRef}
           type="search"
+          data-bare-input="true"
           enterKeyHint="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}

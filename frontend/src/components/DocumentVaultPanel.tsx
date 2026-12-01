@@ -259,12 +259,12 @@ export function DocumentVaultPanel({
             type="button"
             disabled={isUploading}
             onClick={() => fileInputRef.current?.click()}
-            className="pressable inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white disabled:opacity-60"
+            className="pressable btn-primary-hover inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
           >
             {isUploading ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <Upload className="h-4 w-4 text-emerald-400" />
+              <Upload className="h-4 w-4" />
             )}
             Upload Image / PDF
           </button>
@@ -322,7 +322,7 @@ export function DocumentVaultPanel({
               return (
                 <li key={doc.id} className="flex items-center justify-between gap-2 py-2.5">
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-[var(--brand-primary)]">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-[var(--text-primary)]">
                       {isPDF ? (
                         <FileText className="h-4 w-4" strokeWidth={1.75} />
                       ) : (
@@ -338,7 +338,7 @@ export function DocumentVaultPanel({
                           (() => {
                             const matchedVehicle = vehicles.find((v) => v.id === doc.vehicleId);
                             return matchedVehicle ? (
-                              <span className="shrink-0 rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--brand-primary)]">
+                              <span className="shrink-0 rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)]">
                                 {formatVehiclePlate(
                                   matchedVehicle.registrationNumber,
                                   matchedVehicle.isUnregisteredNew,

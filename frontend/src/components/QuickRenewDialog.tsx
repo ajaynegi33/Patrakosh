@@ -136,7 +136,7 @@ export function QuickRenewDialog({
           </div>
           <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-2.5">
             <p className="text-[11px] font-medium text-[var(--text-secondary)]">IRDAI NCB Slab</p>
-            <p className="tabular-figures mt-0.5 flex items-center gap-1 font-semibold text-[var(--brand-primary)]">
+            <p className="tabular-figures mt-0.5 flex items-center gap-1 font-semibold text-[var(--text-primary)]">
               <span>{policy.noClaimBonusPercent}%</span>
               <ArrowRight className="h-3 w-3 shrink-0 text-slate-400" aria-hidden="true" />
               <span className="text-[#059669]">{effectiveNextNcb}%</span>
@@ -321,7 +321,7 @@ export function QuickRenewDialog({
               Net {formatINR(computedNet, true)} + {hasGstOverride ? "Custom GST" : "18% GST"}{" "}
               {formatINR(computedGST, true)}
             </span>
-            <span className="tabular-figures font-bold text-[var(--brand-primary)]">
+            <span className="tabular-figures font-bold text-[var(--text-primary)]">
               Gross {formatINR(computedGross, true)}
             </span>
           </div>
@@ -329,12 +329,12 @@ export function QuickRenewDialog({
           <button
             type="submit"
             disabled={isSubmitting}
-            className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
+            className="pressable btn-primary-hover inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
           >
             {isSubmitting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
-              <CheckCircle2 className="h-4 w-4 text-amber-300" />
+              <CheckCircle2 className="h-4 w-4" />
             )}
             Confirm 1-Click Renewal
           </button>

@@ -136,8 +136,10 @@ export function ConfirmDialog({
             type="button"
             disabled={isLoading}
             onClick={() => void onConfirm()}
-            className={`pressable inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white disabled:opacity-60 ${
-              isDestructive ? "bg-red-600 hover:bg-red-700" : "bg-[#18181b] hover:bg-[#27272a]"
+            className={`pressable inline-flex h-11 items-center gap-2 rounded-xl px-4 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60 ${
+              isDestructive
+                ? "bg-red-600 hover:bg-red-700"
+                : "btn-primary-hover bg-[var(--brand-primary)]"
             }`}
           >
             {isLoading ? <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} /> : null}

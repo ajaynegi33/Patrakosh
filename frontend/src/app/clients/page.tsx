@@ -82,9 +82,9 @@ function ClientsDirectoryContent() {
         <button
           type="button"
           onClick={() => setIsAddOpen(true)}
-          className="pressable inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white"
+          className="pressable btn-primary-hover inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
         >
-          <Plus className="h-4 w-4 text-emerald-400" />
+          <Plus className="h-4 w-4" strokeWidth={2.2} />
           Add Client
         </button>
       </div>
@@ -147,7 +147,7 @@ function ClientsDirectoryContent() {
 
                 <div className="flex shrink-0 items-center gap-2">
                   <div className="text-right text-xs">
-                    <span className="tabular-figures inline-flex items-center gap-1 font-semibold text-[var(--brand-primary)]">
+                    <span className="tabular-figures inline-flex items-center gap-1 font-semibold text-[var(--text-primary)]">
                       <CarFront className="h-3.5 w-3.5 text-slate-400" />
                       {pluralize(client.vehicleCount, "vehicle", "vehicles")}
                     </span>

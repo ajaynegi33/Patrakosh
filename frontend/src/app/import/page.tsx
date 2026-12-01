@@ -207,12 +207,12 @@ function ImportExportContent() {
               type="button"
               disabled={isPreviewing}
               onClick={() => fileInputRef.current?.click()}
-              className="pressable inline-flex min-h-11 items-center gap-1.5 rounded-lg bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white disabled:opacity-60"
+              className="pressable btn-primary-hover inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
             >
               {isPreviewing ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
               ) : (
-                <Upload className="h-4 w-4 text-emerald-400" />
+                <Upload className="h-4 w-4" />
               )}
               Select CSV File
             </button>
@@ -296,7 +296,7 @@ function ImportExportContent() {
                   {preview.previewRows.map((row) => (
                     <tr key={row.rowNumber}>
                       <td className="px-3 py-2">
-                        <span className="font-mono font-bold text-[var(--brand-primary)]">
+                        <span className="font-mono font-bold text-[var(--text-primary)]">
                           {formatVehiclePlate(row.registrationNumber, row.isUnregisteredNew)}
                         </span>
                         <span className="ml-1.5 text-[11px] text-slate-500">

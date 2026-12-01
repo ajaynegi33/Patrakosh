@@ -1,32 +1,32 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" fill="none" role="img" aria-labelledby="trazo-empty-title">
   <title id="trazo-empty-title">All motor insurance renewals caught up</title>
-  <!-- Warm paper halo -->
+  <!-- Airy soft mint-paper halo -->
   <path d="M52 178 C36 142 42 84 78 58 C112 34 176 38 202 76 C224 108 218 166 184 192 C148 220 72 214 52 178 Z" fill="#ECFDF5" />
 
-  <!-- Ground shadow -->
-  <ellipse cx="128" cy="208" rx="64" ry="12" fill="#E7E5E0" />
+  <!-- Subtle neutral grey ground shadow -->
+  <ellipse cx="128" cy="208" rx="62" ry="10" fill="#E5E7EB" />
 
-  <!-- Back policy folder tab (Marigold gouache patch) -->
-  <path d="M62 84 C64 72 74 66 86 67 L116 68 C124 68 129 73 134 79 L186 81 C198 82 204 90 203 102 L198 176 C197 188 189 195 177 195 L74 194 C62 193 56 185 57 173 Z" fill="#FDE68A" stroke="#D97706" stroke-width="5" stroke-linejoin="round" />
+  <!-- Back policy folder tab (soft warm cream-sand) -->
+  <path d="M62 84 C64 72 74 66 86 67 L116 68 C124 68 129 73 134 79 L186 81 C198 82 204 90 203 102 L198 176 C197 188 189 195 177 195 L74 194 C62 193 56 185 57 173 Z" fill="#FEF3C7" stroke="#D97706" stroke-width="4" stroke-linejoin="round" />
 
-  <!-- Main warm charcoal Patrakosh folder with hand-cut contour -->
-  <path d="M54 98 C55 88 63 82 74 82 L180 83 C191 84 198 91 197 102 L191 180 C190 191 182 198 171 198 L77 197 C66 196 59 189 58 178 Z" fill="#27272A" stroke="#18181B" stroke-width="5.5" stroke-linejoin="round" />
+  <!-- Crisp white policy sheet peeking out -->
+  <path d="M78 66 C79 59 85 55 92 55 L164 56 C171 57 176 62 175 69 L173 104 L77 103 Z" fill="#FFFFFF" stroke="#D1D5DB" stroke-width="4" stroke-linejoin="round" />
+  <path d="M94 72 H152" stroke="#D1D5DB" stroke-width="4.5" stroke-linecap="round" />
+  <path d="M94 84 H134" stroke="#E5E7EB" stroke-width="4.5" stroke-linecap="round" />
 
-  <!-- Upper-left subtle highlight -->
-  <path d="M69 94 C98 92 142 93 174 94 C178 94 181 97 180 101 C146 101 102 101 69 102 C65 102 65 94 69 94 Z" fill="#3F3F46" />
+  <!-- Light airy pearl-grey folder body (zero heavy black) -->
+  <path d="M54 98 C55 88 63 82 74 82 L180 83 C191 84 198 91 197 102 L191 180 C190 191 182 198 171 198 L77 197 C66 196 59 189 58 178 Z" fill="#F3F4F6" stroke="#D1D5DB" stroke-width="4.5" stroke-linejoin="round" />
 
-  <!-- Lower-right subtle shade -->
-  <path d="M78 186 L174 187 C181 187 185 182 186 174 L189 138 C181 164 156 179 78 186 Z" fill="#18181B" />
+  <!-- Subtle top inner highlight -->
+  <path d="M70 93 H176" stroke="#FFFFFF" stroke-width="4" stroke-linecap="round" opacity="0.9" />
 
-  <!-- Crisp cream policy card peeking out -->
-  <path d="M78 66 C79 59 85 55 92 55 L164 56 C171 57 176 62 175 69 L173 98 L77 97 Z" fill="#FFFFFF" stroke="#27272A" stroke-width="4.5" stroke-linejoin="round" />
-  <path d="M94 72 H152" stroke="#A8A29E" stroke-width="5" stroke-linecap="round" />
-  <path d="M94 84 H134" stroke="#D6D3D1" stroke-width="5" stroke-linecap="round" />
+  <!-- Gentle neutral fold shade -->
+  <path d="M78 187 L174 188 C181 188 185 183 186 175 L189 144 C180 166 155 180 78 187 Z" fill="#E5E7EB" />
 
-  <!-- Emerald confirmation seal -->
-  <path d="M128 112 C148 111 163 125 162 144 C161 163 147 177 127 177 C108 177 94 163 94 144 C94 125 109 113 128 112 Z" fill="#10B981" stroke="#047857" stroke-width="5" stroke-linejoin="round" />
-  <path d="M113 145 L123 155 L144 133" stroke="#ECFDF5" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Crisp Emerald confirmation seal -->
+  <circle cx="128" cy="144" r="32" fill="#10B981" stroke="#059669" stroke-width="4" />
+  <path d="M113 145 L123 155 L144 133" stroke="#FFFFFF" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" />
 
-  <!-- Warm terracotta sparkle accent -->
-  <path d="M206 54 L210 64 L220 67 L210 71 L206 81 L202 71 L192 67 L202 64 Z" fill="#FB923C" stroke="#EA580C" stroke-width="3" stroke-linejoin="round" />
+  <!-- Subtle soft-emerald sparkle -->
+  <path d="M206 56 L209.5 64.5 L218 68 L209.5 71.5 L206 80 L202.5 71.5 L194 68 L202.5 64.5 Z" fill="#A7F3D0" stroke="#059669" stroke-width="2.5" stroke-linejoin="round" />
 </svg>

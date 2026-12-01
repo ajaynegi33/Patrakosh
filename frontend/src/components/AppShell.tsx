@@ -148,7 +148,7 @@ export function AppShell({ children }: AppShellProps) {
           onClick={toggleCollapsed}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="pressable absolute -right-3.5 top-16 z-30 flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-white text-stone-500 shadow-[0_2px_8px_rgba(24,24,27,0.08)] hover:text-stone-900"
+          className="pressable absolute -right-3.5 top-16 z-30 flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-white text-zinc-500 shadow-[0_2px_8px_rgba(0,0,0,0.08)] hover:text-zinc-900"
         >
           {collapsed ? (
             <ChevronRight className="h-4 w-4" strokeWidth={2} />
@@ -311,13 +311,13 @@ export function AppShell({ children }: AppShellProps) {
       >
         <div
           onClick={() => setMobileDrawerOpen(false)}
-          className={`absolute inset-0 bg-zinc-950/40 backdrop-blur-[2px] transition-opacity duration-200 ${
+          className={`absolute inset-0 bg-black/35 backdrop-blur-[2px] transition-opacity duration-200 ${
             mobileDrawerOpen ? "opacity-100" : "opacity-0"
           }`}
         />
         <aside
           aria-label="Mobile navigation drawer"
-          className={`relative flex h-full w-[276px] max-w-[82vw] flex-col bg-white shadow-2xl transition-transform duration-200 ease-[var(--ease-drawer)] ${
+          className={`relative flex h-full w-[276px] max-w-[82vw] flex-col bg-white shadow-[0_12px_36px_rgba(0,0,0,0.16)] transition-transform duration-200 ease-[var(--ease-drawer)] ${
             mobileDrawerOpen ? "translate-x-0" : "-translate-x-full"
           }`}
           style={{
