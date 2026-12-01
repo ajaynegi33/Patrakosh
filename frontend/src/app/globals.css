@@ -25,10 +25,9 @@
   --status-urgent-bg: #fef2f2;
   --action-whatsapp: #16a34a;
 
-  /* Emil Kowalski custom easing curves + oil-motion-effect physics springs */
+  /* Emil Kowalski custom easing curves + physics springs */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
-  --ease-exit: cubic-bezier(0.55, 0, 1, 0.45);
   --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
   --spring-snap: linear(0, 0.0543, 0.1756, 0.3201, 0.4626, 0.59, 0.697, 0.7828, 0.8491, 0.8987, 0.9346, 0.9598, 0.977, 0.9883, 1);
   --spring-snap-duration: 229ms;
@@ -428,7 +427,7 @@ dialog.patrakosh-dialog::backdrop {
   animation: pk-dropdown-pop 150ms var(--ease-out) both;
 }
 
-/* Desktop collapsible sidebar — fixed left-axis icons + asymmetric enter/exit */
+/* Desktop collapsible sidebar — fixed left-axis icons, blur-masked stagger & asymmetric timing */
 .pk-sidebar {
   width: 248px;
 }
@@ -438,44 +437,133 @@ dialog.patrakosh-dialog::backdrop {
 }
 
 .pk-sidebar[data-animated="true"] {
-  transition: width 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: width 280ms var(--ease-drawer);
 }
 
 .pk-sidebar[data-animated="true"][data-collapsed="true"] {
   transition: width 220ms var(--ease-out);
 }
 
+.pk-sidebar-inner {
+  contain: layout style;
+}
+
 .pk-sidebar-label {
   white-space: nowrap;
   opacity: 1;
-  transform: translateX(0);
+  transform: translate3d(0, 0, 0);
+  filter: blur(0px);
 }
 
 .pk-sidebar[data-animated="true"] .pk-sidebar-label {
   transition:
-    opacity 180ms var(--ease-out) 70ms,
-    transform 180ms var(--ease-out) 70ms;
+    opacity 200ms var(--ease-out) 45ms,
+    transform 200ms var(--ease-out) 45ms,
+    filter 200ms var(--ease-out) 45ms;
 }
+
+/* Orchestrated 20ms micro-stagger on expand (static attribute delays avoid parent CSS-var recalc storms) */
+.pk-sidebar[data-animated="true"] .pk-sidebar-label[data-stagger="1"] { transition-delay: 65ms; }
+.pk-sidebar[data-animated="true"] .pk-sidebar-label[data-stagger="2"] { transition-delay: 85ms; }
+.pk-sidebar[data-animated="true"] .pk-sidebar-label[data-stagger="3"] { transition-delay: 105ms; }
+.pk-sidebar[data-animated="true"] .pk-sidebar-label[data-stagger="4"] { transition-delay: 125ms; }
+.pk-sidebar[data-animated="true"] .pk-sidebar-label[data-stagger="5"] { transition-delay: 145ms; }
+.pk-sidebar[data-animated="true"] .pk-sidebar-label[data-stagger="6"] { transition-delay: 165ms; }
+.pk-sidebar[data-animated="true"] .pk-sidebar-label[data-stagger="7"] { transition-delay: 185ms; }
+.pk-sidebar[data-animated="true"] .pk-sidebar-label[data-stagger="8"] { transition-delay: 205ms; }
 
 .pk-sidebar[data-collapsed="true"] .pk-sidebar-label {
   opacity: 0;
-  transform: translateX(-4px);
+  transform: translate3d(-6px, 0, 0);
+  filter: blur(2px);
   pointer-events: none;
 }
 
 .pk-sidebar[data-animated="true"][data-collapsed="true"] .pk-sidebar-label {
   transition:
-    opacity 90ms var(--ease-exit),
-    transform 90ms var(--ease-exit);
+    opacity 110ms var(--ease-out) 0ms,
+    transform 110ms var(--ease-out) 0ms,
+    filter 110ms var(--ease-out) 0ms;
+}
+
+.pk-sidebar-handle {
+  transition:
+    transform 150ms var(--ease-out),
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.pk-sidebar-handle:active {
+  transform: scale(0.92);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pk-sidebar-handle:hover {
+    transform: scale(1.06);
+    border-color: #a7f3d0;
+    color: #047857;
+  }
+
+  .pk-sidebar-handle:hover:active {
+    transform: scale(0.94);
+  }
 }
 
 .pk-sidebar-chevron {
-  transition: transform var(--spring-snap-duration) var(--spring-snap);
+  transition: transform 260ms var(--ease-drawer);
 }
 
 .pk-sidebar[data-collapsed="true"] .pk-sidebar-chevron {
   transform: rotate(180deg);
 }
+
+/* Mobile slide-over drawer — GPU-composited transform, swipe-to-dismiss & staggered reveal */
+.pk-drawer-backdrop {
+  opacity: 0;
+  transition: opacity 180ms var(--ease-out);
+}
+
+.pk-drawer-root[data-open="true"] .pk-drawer-backdrop {
+  opacity: 1;
+  transition: opacity 260ms var(--ease-out);
+}
+
+.pk-drawer-panel {
+  transform: translate3d(-100%, 0, 0);
+  transition: transform 220ms var(--ease-out);
+  touch-action: pan-y;
+}
+
+.pk-drawer-root[data-open="true"] .pk-drawer-panel {
+  transform: translate3d(0, 0, 0);
+  transition: transform 300ms var(--ease-drawer);
+}
+
+.pk-drawer-panel[data-dragging="true"] {
+  transition: none !important;
+}
+
+.pk-drawer-item {
+  opacity: 0;
+  transform: translate3d(-8px, 0, 0);
+  transition:
+    opacity 120ms var(--ease-out) 0ms,
+    transform 120ms var(--ease-out) 0ms;
+}
+
+.pk-drawer-root[data-open="true"] .pk-drawer-item {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  transition:
+    opacity 220ms var(--ease-out) 60ms,
+    transform 220ms var(--ease-out) 60ms;
+}
+
+.pk-drawer-root[data-open="true"] .pk-drawer-item[data-stagger="1"] { transition-delay: 82ms; }
+.pk-drawer-root[data-open="true"] .pk-drawer-item[data-stagger="2"] { transition-delay: 104ms; }
+.pk-drawer-root[data-open="true"] .pk-drawer-item[data-stagger="3"] { transition-delay: 126ms; }
+.pk-drawer-root[data-open="true"] .pk-drawer-item[data-stagger="4"] { transition-delay: 148ms; }
+.pk-drawer-root[data-open="true"] .pk-drawer-item[data-stagger="5"] { transition-delay: 170ms; }
 
 @media (prefers-reduced-motion: reduce) {
   @keyframes pk-spot-fade {
@@ -495,12 +583,27 @@ dialog.patrakosh-dialog::backdrop {
     animation: none;
   }
 
+  /* Reduced motion = gentler, not zero: drop movement & blur, keep subtle opacity fade */
   .pk-sidebar,
   .pk-sidebar[data-animated="true"],
   .pk-sidebar[data-animated="true"][data-collapsed="true"],
-  .pk-sidebar[data-animated="true"] .pk-sidebar-label,
-  .pk-sidebar[data-animated="true"][data-collapsed="true"] .pk-sidebar-label,
-  .pk-sidebar-chevron {
+  .pk-sidebar-chevron,
+  .pk-drawer-panel,
+  .pk-drawer-root[data-open="true"] .pk-drawer-panel {
     transition: none;
+  }
+
+  .pk-sidebar-label,
+  .pk-sidebar[data-collapsed="true"] .pk-sidebar-label,
+  .pk-drawer-item,
+  .pk-drawer-root[data-open="true"] .pk-drawer-item {
+    transform: none;
+    filter: none;
+    transition: opacity 160ms ease !important;
+  }
+
+  .pk-drawer-backdrop,
+  .pk-drawer-root[data-open="true"] .pk-drawer-backdrop {
+    transition: opacity 160ms ease;
   }
 }

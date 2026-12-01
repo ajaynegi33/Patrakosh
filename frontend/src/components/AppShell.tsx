@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
@@ -36,6 +36,17 @@ export function AppShell({ children }: AppShellProps) {
   const [sidebarReady, setSidebarReady] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+
+  const drawerPanelRef = useRef<HTMLElement | null>(null);
+  const drawerBackdropRef = useRef<HTMLDivElement | null>(null);
+  const drawerDragRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    startTime: number;
+    lastDx: number;
+    active: boolean;
+  } | null>(null);
 
   useEffect(() => {
     try {
@@ -129,6 +140,87 @@ export function AppShell({ children }: AppShellProps) {
     void signOut().then(() => router.replace("/login"));
   };
 
+  // GPU-only swipe-to-dismiss on mobile drawer (writes directly to DOM refs: 0 React re-renders/frame)
+  const handleDrawerPointerDown = (event: React.PointerEvent<HTMLElement>) => {
+    if (!mobileDrawerOpen || event.button !== 0 || drawerDragRef.current) return;
+    drawerDragRef.current = {
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startY: event.clientY,
+      startTime: Date.now(),
+      lastDx: 0,
+      active: false,
+    };
+  };
+
+  const handleDrawerPointerMove = (event: React.PointerEvent<HTMLElement>) => {
+    const drag = drawerDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+
+    const dx = event.clientX - drag.startX;
+    const dy = event.clientY - drag.startY;
+
+    if (!drag.active) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+        // User is scrolling vertically inside drawer nav; abort horizontal swipe.
+        drawerDragRef.current = null;
+        return;
+      }
+      if (Math.abs(dx) < 10) return;
+      drag.active = true;
+      drag.startTime = Date.now();
+      event.currentTarget.setPointerCapture(event.pointerId);
+      if (drawerPanelRef.current) {
+        drawerPanelRef.current.dataset.dragging = "true";
+      }
+      if (drawerBackdropRef.current) {
+        drawerBackdropRef.current.style.transition = "none";
+      }
+    }
+
+    drag.lastDx = dx;
+    const panel = drawerPanelRef.current;
+    const backdrop = drawerBackdropRef.current;
+    if (!panel) return;
+
+    if (dx < 0) {
+      panel.style.transform = `translate3d(${dx}px, 0, 0)`;
+      if (backdrop) {
+        const width = panel.offsetWidth || 276;
+        backdrop.style.opacity = String(Math.max(0, 1 + dx / width));
+      }
+    } else {
+      // Gentle rubber-banding resistance past left-docked resting edge
+      const damped = Math.min(22, dx * 0.16);
+      panel.style.transform = `translate3d(${damped}px, 0, 0)`;
+    }
+  };
+
+  const finishDrawerDrag = (event: React.PointerEvent<HTMLElement>) => {
+    const drag = drawerDragRef.current;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    drawerDragRef.current = null;
+
+    if (!drag.active) return;
+
+    const panel = drawerPanelRef.current;
+    const backdrop = drawerBackdropRef.current;
+    if (panel) {
+      delete panel.dataset.dragging;
+      panel.style.transform = "";
+    }
+    if (backdrop) {
+      backdrop.style.transition = "";
+      backdrop.style.opacity = "";
+    }
+
+    const elapsedMs = Math.max(1, Date.now() - drag.startTime);
+    const velocity = Math.abs(drag.lastDx) / elapsedMs;
+    if (drag.lastDx < 0 && (Math.abs(drag.lastDx) >= 92 || velocity > 0.11)) {
+      setMobileDrawerOpen(false);
+    }
+  };
+
   return (
     <div className="flex min-h-[100dvh] bg-[var(--surface-canvas)]">
       {/* Desktop Pure-White Collapsible Left Sidebar (>= 768px) */}
@@ -145,13 +237,13 @@ export function AppShell({ children }: AppShellProps) {
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-expanded={!collapsed}
           title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="pressable absolute -right-3.5 top-16 z-30 flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-white text-zinc-500 shadow-[0_2px_8px_rgba(0,0,0,0.08)] hover:text-zinc-900"
+          className="pk-sidebar-handle absolute -right-3.5 top-16 z-30 flex h-7 w-7 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-white text-zinc-500 shadow-[0_2px_8px_rgba(0,0,0,0.08)]"
         >
           <ChevronLeft className="pk-sidebar-chevron h-4 w-4" strokeWidth={2} aria-hidden="true" />
         </button>
 
         {/* Inner clipping rail keeps icons pinned on a fixed left axis while labels cross-fade */}
-        <div className="flex h-full min-w-0 flex-col overflow-hidden">
+        <div className="pk-sidebar-inner flex h-full min-w-0 flex-col overflow-hidden">
           {/* Sidebar Brand Header (40px mark anchored at x = 17px in both 248px & 76px states) */}
           <div className="flex items-center px-[17px] pt-5 pb-4">
             <Link href="/" aria-label="Patrakosh Home" className="min-w-0">
@@ -171,6 +263,7 @@ export function AppShell({ children }: AppShellProps) {
               <Search className="h-4 w-4 shrink-0 text-stone-400" strokeWidth={1.75} aria-hidden="true" />
               <span
                 aria-hidden={collapsed || undefined}
+                data-stagger="1"
                 className="pk-sidebar-label flex min-w-0 flex-1 items-center justify-between gap-2"
               >
                 <span className="truncate">Search RC, phone…</span>
@@ -186,7 +279,7 @@ export function AppShell({ children }: AppShellProps) {
             aria-label="Primary navigation"
             className="flex-1 space-y-1 overflow-y-auto overflow-x-hidden px-3 py-1"
           >
-            {sidebarNavItems.map((item) => {
+            {sidebarNavItems.map((item, idx) => {
               const active = isNavActive(item.href);
               const Icon = item.icon;
               return (
@@ -210,6 +303,7 @@ export function AppShell({ children }: AppShellProps) {
                   />
                   <span
                     aria-hidden={collapsed || undefined}
+                    data-stagger={String(Math.min(6, idx + 2))}
                     className="pk-sidebar-label truncate"
                   >
                     {item.label}
@@ -230,6 +324,7 @@ export function AppShell({ children }: AppShellProps) {
               />
               <div
                 aria-hidden={collapsed || undefined}
+                data-stagger="7"
                 className="pk-sidebar-label min-w-0 flex-1"
               >
                 <p className="truncate text-sm font-semibold text-[var(--text-primary)]">
@@ -253,7 +348,11 @@ export function AppShell({ children }: AppShellProps) {
                 strokeWidth={1.75}
                 aria-hidden="true"
               />
-              <span aria-hidden={collapsed || undefined} className="pk-sidebar-label">
+              <span
+                aria-hidden={collapsed || undefined}
+                data-stagger="8"
+                className="pk-sidebar-label"
+              >
                 Sign Out
               </span>
             </button>
@@ -300,28 +399,27 @@ export function AppShell({ children }: AppShellProps) {
         </main>
       </div>
 
-      {/* Mobile Slide-Over Sidebar Drawer (< 768px) */}
+      {/* Mobile Slide-Over Sidebar Drawer (< 768px) — GPU transform + swipe-to-dismiss */}
       <div
         aria-hidden={!mobileDrawerOpen}
-        className={`fixed inset-0 z-40 md:hidden ${
+        data-open={mobileDrawerOpen ? "true" : "false"}
+        className={`pk-drawer-root fixed inset-0 z-40 md:hidden ${
           mobileDrawerOpen ? "pointer-events-auto" : "pointer-events-none"
         }`}
       >
         <div
+          ref={drawerBackdropRef}
           onClick={() => setMobileDrawerOpen(false)}
-          className={`absolute inset-0 bg-black/35 backdrop-blur-[2px] transition-opacity ${
-            mobileDrawerOpen
-              ? "opacity-100 duration-300 ease-[var(--ease-out)]"
-              : "opacity-0 duration-200 ease-[var(--ease-exit)]"
-          }`}
+          className="pk-drawer-backdrop absolute inset-0 bg-black/35 backdrop-blur-[2px]"
         />
         <aside
+          ref={drawerPanelRef}
           aria-label="Mobile navigation drawer"
-          className={`relative flex h-full w-[276px] max-w-[82vw] flex-col bg-white shadow-[0_12px_36px_rgba(0,0,0,0.16)] transition-transform ${
-            mobileDrawerOpen
-              ? "translate-x-0 duration-300 ease-[var(--ease-drawer)]"
-              : "-translate-x-full duration-200 ease-[var(--ease-exit)]"
-          }`}
+          onPointerDown={handleDrawerPointerDown}
+          onPointerMove={handleDrawerPointerMove}
+          onPointerUp={finishDrawerDrag}
+          onPointerCancel={finishDrawerDrag}
+          className="pk-drawer-panel relative flex h-full w-[276px] max-w-[82vw] flex-col bg-white shadow-[0_12px_36px_rgba(0,0,0,0.16)]"
           style={{
             paddingTop: "env(safe-area-inset-top, 0px)",
             paddingBottom: "env(safe-area-inset-bottom, 0px)",
@@ -340,7 +438,7 @@ export function AppShell({ children }: AppShellProps) {
           </div>
 
           <nav className="flex-1 space-y-1 overflow-y-auto px-3 py-3">
-            {sidebarNavItems.map((item) => {
+            {sidebarNavItems.map((item, idx) => {
               const active = isNavActive(item.href);
               const Icon = item.icon;
               return (
@@ -349,7 +447,8 @@ export function AppShell({ children }: AppShellProps) {
                   href={item.href}
                   aria-current={active ? "page" : undefined}
                   onClick={() => setMobileDrawerOpen(false)}
-                  className={`pressable flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm ${
+                  data-stagger={String(Math.min(5, idx + 1))}
+                  className={`pk-drawer-item pressable flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm ${
                     active
                       ? "bg-[#ecfdf5] font-semibold text-[#047857]"
                       : "font-medium text-[#57534e]"
@@ -368,7 +467,7 @@ export function AppShell({ children }: AppShellProps) {
             })}
           </nav>
 
-          <div className="border-t border-[var(--border-subtle)] px-4 py-4">
+          <div className="pk-drawer-item border-t border-[var(--border-subtle)] px-4 py-4" data-stagger="5">
             <div className="flex items-center gap-2.5">
               <HumanAvatar seed={user.id} name={user.fullName} size="md" />
               <div className="min-w-0 flex-1">
