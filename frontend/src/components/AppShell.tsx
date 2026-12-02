@@ -410,7 +410,7 @@ export function AppShell({ children }: AppShellProps) {
         <div
           ref={drawerBackdropRef}
           onClick={() => setMobileDrawerOpen(false)}
-          className="pk-drawer-backdrop absolute inset-0 bg-black/35 backdrop-blur-[2px]"
+          className="pk-drawer-backdrop absolute inset-0 cursor-pointer bg-black/35 backdrop-blur-[2px]"
         />
         <aside
           ref={drawerPanelRef}
