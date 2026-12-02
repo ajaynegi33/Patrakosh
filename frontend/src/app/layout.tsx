@@ -7,6 +7,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Patrakosh — Motor Insurance Agency Workspace",
   description: "Fast, mobile-native motor insurance renewal and document vault for Indian agencies.",
+  manifest: "/manifest.webmanifest",
 };
 
 export const viewport: Viewport = {

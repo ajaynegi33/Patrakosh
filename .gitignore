@@ -15,6 +15,7 @@ backend/coverage.out
 # Next.js frontend
 frontend/node_modules/
 frontend/.next/
+frontend/.next-dev/
 frontend/out/
 frontend/next-env.d.ts
 frontend/*.tsbuildinfo
