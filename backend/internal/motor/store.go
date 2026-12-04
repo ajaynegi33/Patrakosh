@@ -915,6 +915,43 @@ func (s *Store) GetPolicyDetail(ctx context.Context, policyID string, todayIST t
 }
 
 func (s *Store) UpdatePolicy(ctx context.Context, policyID string, input UpdatePolicyInput, todayIST time.Time) (Policy, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Policy{}, fmt.Errorf("begin update policy tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var existing ExistingPolicyState
+	err = tx.QueryRow(
+		ctx,
+		`SELECT policy_start_date, policy_expiry_date, third_party_expiry_date,
+		        own_damage_premium_inr::float8, third_party_premium_inr::float8,
+		        net_premium_inr::float8, gst_amount_inr::float8, gross_premium_inr::float8
+		 FROM policies WHERE id = $1 FOR UPDATE`,
+		policyID,
+	).Scan(
+		&existing.PolicyStartDate,
+		&existing.PolicyExpiryDate,
+		&existing.ThirdPartyExpiryDate,
+		&existing.OwnDamagePremiumINR,
+		&existing.ThirdPartyPremiumINR,
+		&existing.NetPremiumINR,
+		&existing.GSTAmountINR,
+		&existing.GrossPremiumINR,
+	)
+	if err != nil {
+		return Policy{}, mapPGError(err)
+	}
+
+	if err := ValidateMergedPolicyDates(existing, input); err != nil {
+		return Policy{}, err
+	}
+
+	financials, err := ResolveUpdatedPolicyFinancials(existing, input)
+	if err != nil {
+		return Policy{}, err
+	}
+
 	sets := make([]string, 0, 18)
 	args := []any{policyID}
 
@@ -960,24 +997,16 @@ func (s *Store) UpdatePolicy(ctx context.Context, policyID string, input UpdateP
 		args = append(args, input.Addons)
 		sets = append(sets, fmt.Sprintf("addons = $%d", len(args)))
 	}
-	if input.OwnDamagePremiumINR != nil {
-		args = append(args, *input.OwnDamagePremiumINR)
+	if financials.Updated {
+		args = append(args, financials.OwnDamagePremiumINR)
 		sets = append(sets, fmt.Sprintf("own_damage_premium_inr = $%d", len(args)))
-	}
-	if input.ThirdPartyPremiumINR != nil {
-		args = append(args, *input.ThirdPartyPremiumINR)
+		args = append(args, financials.ThirdPartyPremiumINR)
 		sets = append(sets, fmt.Sprintf("third_party_premium_inr = $%d", len(args)))
-	}
-	if input.NetPremiumINR != nil {
-		args = append(args, *input.NetPremiumINR)
+		args = append(args, financials.NetPremiumINR)
 		sets = append(sets, fmt.Sprintf("net_premium_inr = $%d", len(args)))
-	}
-	if input.GSTAmountINR != nil {
-		args = append(args, *input.GSTAmountINR)
+		args = append(args, financials.GSTAmountINR)
 		sets = append(sets, fmt.Sprintf("gst_amount_inr = $%d", len(args)))
-	}
-	if input.GrossPremiumINR != nil {
-		args = append(args, *input.GrossPremiumINR)
+		args = append(args, financials.GrossPremiumINR)
 		sets = append(sets, fmt.Sprintf("gross_premium_inr = $%d", len(args)))
 	}
 	if input.RenewalStatus != nil {
@@ -1012,8 +1041,14 @@ func (s *Store) UpdatePolicy(ctx context.Context, policyID string, input UpdateP
 			created_at, updated_at`,
 		strings.Join(sets, ", "),
 	)
-	p, err := scanPolicyRow(s.pool.QueryRow(ctx, updateSQL, args...), todayIST)
-	return p, mapPGError(err)
+	p, err := scanPolicyRow(tx.QueryRow(ctx, updateSQL, args...), todayIST)
+	if err != nil {
+		return Policy{}, mapPGError(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Policy{}, fmt.Errorf("commit update policy tx: %w", err)
+	}
+	return p, nil
 }
 
 // UpdatePolicyFollowup handles fast status/note updates and 1-click WhatsApp reminder timestamping.

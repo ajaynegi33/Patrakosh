@@ -127,3 +127,87 @@ func TestComputePremiumTotalsAndGCVOverride(t *testing.T) {
 		t.Fatalf("unexpected overridden GST totals: net=%.2f gst=%.2f gross=%.2f", net2, gst2, gross2)
 	}
 }
+
+func TestResolveUpdatedPolicyFinancialsAndDateValidation(t *testing.T) {
+	start, _ := ParseISODate("2026-01-01")
+	expiry, _ := ParseISODate("2026-12-31")
+	existing := ExistingPolicyState{
+		PolicyStartDate:      start,
+		PolicyExpiryDate:     expiry,
+		OwnDamagePremiumINR:  0,
+		ThirdPartyPremiumINR: 0,
+		NetPremiumINR:        0,
+		GSTAmountINR:         0,
+		GrossPremiumINR:      0,
+	}
+
+	// 1. Editing OD + TP without explicit GST recalculates Net, 18% GST, and Gross.
+	od := 2000.0
+	tp := 4000.0
+	res, err := ResolveUpdatedPolicyFinancials(existing, UpdatePolicyInput{
+		OwnDamagePremiumINR:  &od,
+		ThirdPartyPremiumINR: &tp,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !res.Updated || res.NetPremiumINR != 6000 || res.GSTAmountINR != 1080 || res.GrossPremiumINR != 7080 {
+		t.Fatalf("expected net=6000 gst=1080 gross=7080, got %+v", res)
+	}
+
+	// 2. Editing OD + TP + custom GST recalculates Net and Gross = Net + custom GST.
+	customGST := 2049.0
+	res, err = ResolveUpdatedPolicyFinancials(existing, UpdatePolicyInput{
+		OwnDamagePremiumINR:  &od,
+		ThirdPartyPremiumINR: &tp,
+		GSTAmountINR:         &customGST,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !res.Updated || res.NetPremiumINR != 6000 || res.GSTAmountINR != 2049 || res.GrossPremiumINR != 8049 {
+		t.Fatalf("expected net=6000 gst=2049 gross=8049, got %+v", res)
+	}
+
+	// 3. Updating only GST against an existing policy recalculates Gross using existing Net.
+	existingWithTotals := ExistingPolicyState{
+		PolicyStartDate:      start,
+		PolicyExpiryDate:     expiry,
+		OwnDamagePremiumINR:  2000,
+		ThirdPartyPremiumINR: 4000,
+		NetPremiumINR:        6000,
+		GSTAmountINR:         1080,
+		GrossPremiumINR:      7080,
+	}
+	newGST := 720.0
+	res, err = ResolveUpdatedPolicyFinancials(existingWithTotals, UpdatePolicyInput{
+		GSTAmountINR: &newGST,
+	})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !res.Updated || res.NetPremiumINR != 6000 || res.GSTAmountINR != 720 || res.GrossPremiumINR != 6720 {
+		t.Fatalf("expected net=6000 gst=720 gross=6720, got %+v", res)
+	}
+
+	// 4. Non-financial edit leaves financials untouched.
+	insurer := "ICICI Lombard"
+	res, err = ResolveUpdatedPolicyFinancials(existingWithTotals, UpdatePolicyInput{InsurerName: &insurer})
+	if err != nil || res.Updated {
+		t.Fatalf("expected Updated=false for non-financial edit, got updated=%v err=%v", res.Updated, err)
+	}
+
+	// 5. Merged date validation catches expiry < start and tpExpiry < start.
+	badExpiry, _ := ParseISODate("2025-12-31")
+	if err := ValidateMergedPolicyDates(existing, UpdatePolicyInput{PolicyExpiryDate: &badExpiry}); err != ErrInvalidDateRange {
+		t.Fatalf("expected ErrInvalidDateRange for expiry < start, got %v", err)
+	}
+	badTP, _ := ParseISODate("2025-11-01")
+	if err := ValidateMergedPolicyDates(existing, UpdatePolicyInput{ThirdPartyExpiryDate: &badTP}); err != ErrInvalidDateRange {
+		t.Fatalf("expected ErrInvalidDateRange for tpExpiry < start, got %v", err)
+	}
+	laterStart, _ := ParseISODate("2027-01-01")
+	if err := ValidateMergedPolicyDates(existing, UpdatePolicyInput{PolicyStartDate: &laterStart}); err != ErrInvalidDateRange {
+		t.Fatalf("expected ErrInvalidDateRange when new start > existing expiry, got %v", err)
+	}
+}

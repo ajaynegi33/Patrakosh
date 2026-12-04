@@ -95,6 +95,14 @@ export function DocumentVaultPanel({
     void loadDocs();
   }, [loadDocs]);
 
+  // Clear stale selectedVehicleId if the linked vehicle was deleted on Client 360°.
+  useEffect(() => {
+    if (!selectedVehicleId || !vehicles) return;
+    if (!vehicles.some((v) => v.id === selectedVehicleId)) {
+      setSelectedVehicleId("");
+    }
+  }, [selectedVehicleId, vehicles]);
+
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;

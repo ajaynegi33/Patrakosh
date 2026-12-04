@@ -187,6 +187,111 @@ func ComputePremiumTotals(
 	return netINR, gstINR, grossINR, nil
 }
 
+// ExistingPolicyState captures the persisted dates and premium figures needed to validate and recalculate partial policy updates.
+type ExistingPolicyState struct {
+	PolicyStartDate      time.Time
+	PolicyExpiryDate     time.Time
+	ThirdPartyExpiryDate *time.Time
+	OwnDamagePremiumINR  float64
+	ThirdPartyPremiumINR float64
+	NetPremiumINR        float64
+	GSTAmountINR         float64
+	GrossPremiumINR      float64
+}
+
+// ResolvedPolicyFinancials holds consistent, rounded premium values after merging an UpdatePolicyInput.
+type ResolvedPolicyFinancials struct {
+	Updated              bool
+	OwnDamagePremiumINR  float64
+	ThirdPartyPremiumINR float64
+	NetPremiumINR        float64
+	GSTAmountINR         float64
+	GrossPremiumINR      float64
+}
+
+// ValidateMergedPolicyDates verifies policyStartDate <= policyExpiryDate and thirdPartyExpiryDate >= policyStartDate.
+func ValidateMergedPolicyDates(existing ExistingPolicyState, input UpdatePolicyInput) error {
+	finalStart := existing.PolicyStartDate
+	if input.PolicyStartDate != nil {
+		finalStart = *input.PolicyStartDate
+	}
+	finalExpiry := existing.PolicyExpiryDate
+	if input.PolicyExpiryDate != nil {
+		finalExpiry = *input.PolicyExpiryDate
+	}
+	if finalExpiry.Before(finalStart) {
+		return ErrInvalidDateRange
+	}
+
+	var finalTP *time.Time
+	if input.ClearTPExpiry {
+		finalTP = nil
+	} else if input.ThirdPartyExpiryDate != nil {
+		finalTP = input.ThirdPartyExpiryDate
+	} else {
+		finalTP = existing.ThirdPartyExpiryDate
+	}
+	if finalTP != nil && finalTP.Before(finalStart) {
+		return ErrInvalidDateRange
+	}
+	return nil
+}
+
+// ResolveUpdatedPolicyFinancials merges partial premium edits against the current row and recalculates Net, GST, and Gross.
+func ResolveUpdatedPolicyFinancials(existing ExistingPolicyState, input UpdatePolicyInput) (ResolvedPolicyFinancials, error) {
+	hasFinancialEdit := input.OwnDamagePremiumINR != nil ||
+		input.ThirdPartyPremiumINR != nil ||
+		input.NetPremiumINR != nil ||
+		input.GSTAmountINR != nil ||
+		input.GrossPremiumINR != nil
+	if !hasFinancialEdit {
+		return ResolvedPolicyFinancials{Updated: false}, nil
+	}
+
+	od := existing.OwnDamagePremiumINR
+	if input.OwnDamagePremiumINR != nil {
+		od = *input.OwnDamagePremiumINR
+	}
+	tp := existing.ThirdPartyPremiumINR
+	if input.ThirdPartyPremiumINR != nil {
+		tp = *input.ThirdPartyPremiumINR
+	}
+
+	// If caller supplies explicit GST, use it; if OD/TP changed without explicit GST, auto-compute 18%;
+	// otherwise preserve existing GST when only Gross or Net was adjusted.
+	var gstOverride *float64
+	if input.GSTAmountINR != nil {
+		gstOverride = input.GSTAmountINR
+	} else if input.OwnDamagePremiumINR == nil && input.ThirdPartyPremiumINR == nil {
+		existingGST := existing.GSTAmountINR
+		gstOverride = &existingGST
+	}
+
+	netINR, gstINR, grossINR, err := ComputePremiumTotals(od, tp, gstOverride, input.GrossPremiumINR)
+	if err != nil {
+		return ResolvedPolicyFinancials{}, err
+	}
+	// Honor an explicit NetPremiumINR override when OD/TP were not supplied directly.
+	if input.NetPremiumINR != nil && input.OwnDamagePremiumINR == nil && input.ThirdPartyPremiumINR == nil {
+		if *input.NetPremiumINR < 0 {
+			return ResolvedPolicyFinancials{}, errors.New("netPremiumInr cannot be negative")
+		}
+		netINR = roundPaise(*input.NetPremiumINR)
+		if input.GrossPremiumINR == nil {
+			grossINR = roundPaise(netINR + gstINR)
+		}
+	}
+
+	return ResolvedPolicyFinancials{
+		Updated:              true,
+		OwnDamagePremiumINR:  roundPaise(od),
+		ThirdPartyPremiumINR: roundPaise(tp),
+		NetPremiumINR:        netINR,
+		GSTAmountINR:         gstINR,
+		GrossPremiumINR:      grossINR,
+	}, nil
+}
+
 // NormalizeAddons cleans, deduplicates, and caps policy add-on tags.
 func NormalizeAddons(addons []string) ([]string, error) {
 	if len(addons) > maxAddonsPerItem {
