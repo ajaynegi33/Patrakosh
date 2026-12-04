@@ -565,11 +565,21 @@ export async function putBlobDirectToR2(
   blob: Blob,
   requiredHeaders: Record<string, string>,
 ): Promise<void> {
-  const response = await fetch(uploadUrl, {
-    method: "PUT",
-    headers: requiredHeaders,
-    body: blob,
-  });
+  let response: Response;
+  try {
+    response = await fetch(uploadUrl, {
+      method: "PUT",
+      headers: requiredHeaders,
+      body: blob,
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") {
+      throw error;
+    }
+    throw new Error(
+      "R2 upload failed. Check bucket CORS configuration, network connectivity, and presigned URL validity.",
+    );
+  }
   if (!response.ok) {
     throw new Error(`Direct R2 storage upload failed (HTTP ${response.status})`);
   }
