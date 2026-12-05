@@ -27,6 +27,7 @@ import {
 } from "@/components/LoadingPrimitives";
 import { ConfirmDialog, ModalDialog } from "@/components/ModalDialog";
 import { IndianNumberPlate } from "@/components/IndianNumberPlate";
+import { PolicyAddonPicker } from "@/components/PolicyAddonPicker";
 import { VehicleIcon } from "@/components/VehicleIcon";
 import { VehicleSubtypePreview } from "@/components/VehicleSubtypePreview";
 import { inferVehicleSubtype } from "@/lib/vehicleIconResolver";
@@ -47,6 +48,7 @@ import {
   deleteVehicle,
   getClientDetail,
   getVehicleDetail,
+  listPolicyAddonSuggestions,
   updateClient,
   updatePolicy,
   updateVehicle,
@@ -1357,10 +1359,12 @@ function EditVehicleDialog({
 
 function EditPolicyForm({
   policy,
+  vehicle,
   onCancel,
   onSaved,
 }: {
   policy: PolicyRecord;
+  vehicle: VehicleWithLatestPolicy;
   onCancel: () => void;
   onSaved: () => Promise<void>;
 }) {
@@ -1392,7 +1396,29 @@ function EditPolicyForm({
     initiallyCustomGst ? String(policy.gstAmountInr) : "",
   );
   const [followupNotes, setFollowupNotes] = useState(policy.followupNotes);
+  const [selectedAddons, setSelectedAddons] = useState<string[]>(policy.addons ?? []);
+  const [insurerAddons, setInsurerAddons] = useState<string[]>([]);
+  const [agencyAddons, setAgencyAddons] = useState<string[]>([]);
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void listPolicyAddonSuggestions(insurerName)
+        .then((res) => {
+          if (cancelled) return;
+          setInsurerAddons(res.insurerAddons ?? []);
+          setAgencyAddons(res.agencyAddons ?? []);
+        })
+        .catch(() => {
+          // Non-fatal: presets and custom input still work.
+        });
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [insurerName]);
 
   const isTpOnly = policyType === "TP_ONLY";
   const isSaod = policyType === "SAOD";
@@ -1436,6 +1462,7 @@ function EditPolicyForm({
         thirdPartyExpiryDate: isSaod ? tpExpiryDate.trim() : "",
         insuredDeclaredValueInr: isTpOnly ? 0 : Math.max(0, Number.parseFloat(idv) || 0),
         noClaimBonusPercent: isTpOnly ? 0 : Number.parseInt(ncbPercent, 10) || 0,
+        addons: selectedAddons,
         ownDamagePremiumInr: odNum,
         thirdPartyPremiumInr: tpNum,
         gstAmountInr: isCustomGst ? gstNum : undefined,
@@ -1723,6 +1750,20 @@ function EditPolicyForm({
         </span>
       </div>
 
+      <div className="rounded-lg border border-slate-200/80 bg-white p-2.5">
+        <PolicyAddonPicker
+          compact
+          selectedAddons={selectedAddons}
+          onChange={setSelectedAddons}
+          policyType={policyType}
+          vehicleCategory={vehicle.vehicleCategory}
+          fuelType={vehicle.fuelType}
+          insurerName={insurerName}
+          insurerAddons={insurerAddons}
+          agencyAddons={agencyAddons}
+        />
+      </div>
+
       <div>
         <label htmlFor="ep-notes" className="block text-xs font-semibold text-slate-700">
           Follow-up Notes
@@ -1831,6 +1872,7 @@ function VehiclePoliciesDialog({
             <EditPolicyForm
               key={`${editingPolicy.id}-${editingPolicy.updatedAt}`}
               policy={editingPolicy}
+              vehicle={vehicle}
               onCancel={() => setEditingPolicy(null)}
               onSaved={async () => {
                 setEditingPolicy(null);
@@ -1889,6 +1931,19 @@ function VehiclePoliciesDialog({
                           <p className="mt-0.5 font-mono text-[11px] text-slate-500 [overflow-wrap:anywhere]">
                             Policy No: {pol.policyNumber}
                           </p>
+                        ) : null}
+                        {pol.addons && pol.addons.length > 0 ? (
+                          <div className="mt-1.5 flex flex-wrap gap-1">
+                            {pol.addons.map((tag) => (
+                              <span
+                                key={tag}
+                                className="max-w-[200px] truncate rounded-md border border-emerald-200/80 bg-[#ecfdf5] px-1.5 py-0.5 text-[10px] font-semibold text-[#047857]"
+                                title={tag}
+                              >
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
                         ) : null}
                       </div>
 

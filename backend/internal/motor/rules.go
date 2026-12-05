@@ -50,8 +50,8 @@ const (
 
 	defaultGSTRate   = 0.18
 	ncbGraceMaxDays  = 90
-	maxAddonsPerItem = 15
-	maxAddonLength   = 40
+	maxAddonsPerItem = 20
+	maxAddonLength   = 60
 )
 
 var (
@@ -312,7 +312,7 @@ func NormalizeAddons(addons []string) ([]string, error) {
 		if tag == "" {
 			continue
 		}
-		if len(tag) > maxAddonLength {
+		if len([]rune(tag)) > maxAddonLength {
 			return nil, fmt.Errorf("add-on %q exceeds %d characters", tag, maxAddonLength)
 		}
 		lowerKey := strings.ToLower(tag)

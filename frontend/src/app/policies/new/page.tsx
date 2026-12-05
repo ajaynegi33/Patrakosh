@@ -3,10 +3,11 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, Check, RotateCcw } from "lucide-react";
+import { ArrowLeft, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { ComboboxInput } from "@/components/Dropdown";
+import { PolicyAddonPicker } from "@/components/PolicyAddonPicker";
 import {
   formatIndianDate,
   formatINR,
@@ -16,6 +17,7 @@ import {
 import {
   createPolicy,
   getClientDetail,
+  listPolicyAddonSuggestions,
   type ClientDetail,
   type PolicyType,
   type VehicleWithLatestPolicy,
@@ -44,17 +46,6 @@ const POLICY_TYPES: ReadonlyArray<{
 ];
 
 const NCB_SLABS = [0, 20, 25, 35, 45, 50] as const;
-
-const COMMON_MOTOR_ADDONS = [
-  "Zero Dep",
-  "Engine Protect",
-  "RSA",
-  "RTI",
-  "Consumables",
-  "Key Cover",
-  "CPA Cover",
-  "IMT-23",
-] as const;
 
 function calculateYearsExpiryISO(startISO: string, years: number): string {
   const parts = startISO.split("-");
@@ -116,6 +107,8 @@ function NewPolicyFormContent() {
   const [ncbPercent, setNcbPercent] = useState<number>(0);
   const [claimTaken, setClaimTaken] = useState(false);
   const [selectedAddons, setSelectedAddons] = useState<string[]>([]);
+  const [insurerAddons, setInsurerAddons] = useState<string[]>([]);
+  const [agencyAddons, setAgencyAddons] = useState<string[]>([]);
 
   const [odPremium, setOdPremium] = useState("");
   const [tpPremium, setTpPremium] = useState("");
@@ -160,6 +153,25 @@ function NewPolicyFormContent() {
     void loadClientVehicles(selectedClientId);
   }, [loadClientVehicles, selectedClientId]);
 
+  useEffect(() => {
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void listPolicyAddonSuggestions(insurerName)
+        .then((res) => {
+          if (cancelled) return;
+          setInsurerAddons(res.insurerAddons ?? []);
+          setAgencyAddons(res.agencyAddons ?? []);
+        })
+        .catch(() => {
+          // Non-fatal: built-in presets and custom add-on entry still work offline.
+        });
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [insurerName]);
+
   const isTpOnly = policyType === "TP_ONLY";
   const isSaod = policyType === "SAOD";
 
@@ -178,12 +190,6 @@ function NewPolicyFormContent() {
   const prevPolicy = selectedVehicle?.latestPolicy ?? null;
   const isGcvVehicle = selectedVehicle?.vehicleCategory === "GCV";
   const isTwoWheeler = selectedVehicle?.vehicleCategory === "2W";
-
-  const toggleAddon = (tag: string) => {
-    setSelectedAddons((prev) =>
-      prev.includes(tag) ? prev.filter((item) => item !== tag) : [...prev, tag],
-    );
-  };
 
   const applyGcvGst12 = () => {
     const gcvGst = Math.round((odNum * 0.18 + tpNum * 0.12) * 100) / 100;
@@ -236,7 +242,7 @@ function NewPolicyFormContent() {
         insuredDeclaredValueInr: idvNum,
         noClaimBonusPercent: isTpOnly ? 0 : ncbPercent,
         claimTakenPreviousYear: isTpOnly ? false : claimTaken,
-        addons: isTpOnly ? [] : selectedAddons,
+        addons: selectedAddons,
         ownDamagePremiumInr: odNum,
         thirdPartyPremiumInr: tpNum,
         gstAmountInr: isCustomGst ? gstNum : undefined,
@@ -573,138 +579,125 @@ function NewPolicyFormContent() {
             ) : null}
           </section>
 
-          {/* Section 3: Valuation, NCB & Add-ons (Hidden for TP_ONLY) */}
-          {!isTpOnly ? (
-            <section aria-labelledby="sec-valuation" className="space-y-3.5 p-3 sm:p-4">
-              <div>
-                <h2
-                  id="sec-valuation"
-                  className="heading-tight text-sm font-bold text-[var(--text-primary)]"
-                >
-                  Valuation, NCB &amp; add-ons
-                </h2>
-                <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
-                  Insured Declared Value, current IRDAI No Claim Bonus slab, and riders.
-                </p>
-              </div>
+          {/* Section 3: Valuation, NCB & Add-ons (IDV & NCB hidden for TP_ONLY; TP add-ons stay available) */}
+          <section aria-labelledby="sec-valuation" className="space-y-3.5 p-3 sm:p-4">
+            <div>
+              <h2
+                id="sec-valuation"
+                className="heading-tight text-sm font-bold text-[var(--text-primary)]"
+              >
+                {isTpOnly ? "Add-ons & endorsements" : "Valuation, NCB & add-ons"}
+              </h2>
+              <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
+                {isTpOnly
+                  ? "Optional third-party riders like CPA Cover, Paid Driver, or any insurer-specific endorsement."
+                  : "Insured Declared Value, current IRDAI No Claim Bonus slab, and company-specific add-ons."}
+              </p>
+            </div>
 
-              <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-                <div>
-                  <div className="flex items-baseline justify-between gap-2">
-                    <label
-                      htmlFor="pol-idv"
-                      className="text-xs font-semibold text-[var(--text-primary)]"
+            {!isTpOnly ? (
+              <>
+                <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+                  <div>
+                    <div className="flex items-baseline justify-between gap-2">
+                      <label
+                        htmlFor="pol-idv"
+                        className="text-xs font-semibold text-[var(--text-primary)]"
+                      >
+                        Insured Declared Value (IDV)
+                      </label>
+                      {idvNum > 0 ? (
+                        <span className="tabular-figures text-[11px] font-semibold text-[#047857]">
+                          {formatINR(idvNum)}
+                        </span>
+                      ) : null}
+                    </div>
+                    <div className="relative mt-1">
+                      <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-zinc-400"
+                      >
+                        ₹
+                      </span>
+                      <input
+                        id="pol-idv"
+                        name="idv"
+                        type="number"
+                        inputMode="decimal"
+                        min="0"
+                        step="1"
+                        value={idvInput}
+                        onWheel={blurOnWheel}
+                        onChange={(e) => setIdvInput(e.target.value)}
+                        placeholder="650000"
+                        className="tabular-figures min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-7 pr-3 text-[var(--text-primary)]"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="block text-xs font-semibold text-[var(--text-primary)]">
+                      Current NCB slab
+                    </span>
+                    <div
+                      role="radiogroup"
+                      aria-label="Current NCB percentage"
+                      className="mt-1 grid grid-cols-6 gap-1"
                     >
-                      Insured Declared Value (IDV)
-                    </label>
-                    {idvNum > 0 ? (
-                      <span className="tabular-figures text-[11px] font-semibold text-[#047857]">
-                        {formatINR(idvNum)}
+                      {NCB_SLABS.map((slab) => {
+                        const active = ncbPercent === slab;
+                        return (
+                          <button
+                            key={slab}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => setNcbPercent(slab)}
+                            className={`pressable tabular-figures min-h-11 rounded-xl border text-xs font-semibold ${
+                              active
+                                ? "border-emerald-200 bg-[#ecfdf5] text-[#047857]"
+                                : "border-[var(--border-subtle)] bg-white text-[var(--text-secondary)] hover:border-zinc-300"
+                            }`}
+                          >
+                            {slab}%
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <label className="flex min-h-9 cursor-pointer items-center gap-2 text-xs font-medium text-[var(--text-secondary)]">
+                  <input
+                    type="checkbox"
+                    name="claimTaken"
+                    checked={claimTaken}
+                    onChange={(e) => setClaimTaken(e.target.checked)}
+                    className="h-4 w-4 rounded border-zinc-300 accent-[#059669]"
+                  />
+                  <span>
+                    Claim taken last year
+                    {claimTaken ? (
+                      <span className="ml-1.5 font-semibold text-amber-700">
+                        (resets next-year NCB to 0%)
                       </span>
                     ) : null}
-                  </div>
-                  <div className="relative mt-1">
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-zinc-400"
-                    >
-                      ₹
-                    </span>
-                    <input
-                      id="pol-idv"
-                      name="idv"
-                      type="number"
-                      inputMode="decimal"
-                      min="0"
-                      step="1"
-                      value={idvInput}
-                      onWheel={blurOnWheel}
-                      onChange={(e) => setIdvInput(e.target.value)}
-                      placeholder="650000"
-                      className="tabular-figures min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-7 pr-3 text-[var(--text-primary)]"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <span className="block text-xs font-semibold text-[var(--text-primary)]">
-                    Current NCB slab
                   </span>
-                  <div
-                    role="radiogroup"
-                    aria-label="Current NCB percentage"
-                    className="mt-1 grid grid-cols-6 gap-1"
-                  >
-                    {NCB_SLABS.map((slab) => {
-                      const active = ncbPercent === slab;
-                      return (
-                        <button
-                          key={slab}
-                          type="button"
-                          role="radio"
-                          aria-checked={active}
-                          onClick={() => setNcbPercent(slab)}
-                          className={`pressable tabular-figures min-h-11 rounded-xl border text-xs font-semibold ${
-                            active
-                              ? "border-emerald-200 bg-[#ecfdf5] text-[#047857]"
-                              : "border-[var(--border-subtle)] bg-white text-[var(--text-secondary)] hover:border-zinc-300"
-                          }`}
-                        >
-                          {slab}%
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </div>
+                </label>
+              </>
+            ) : null}
 
-              <label className="flex min-h-9 cursor-pointer items-center gap-2 text-xs font-medium text-[var(--text-secondary)]">
-                <input
-                  type="checkbox"
-                  name="claimTaken"
-                  checked={claimTaken}
-                  onChange={(e) => setClaimTaken(e.target.checked)}
-                  className="h-4 w-4 rounded border-zinc-300 accent-[#059669]"
-                />
-                <span>
-                  Claim taken last year
-                  {claimTaken ? (
-                    <span className="ml-1.5 font-semibold text-amber-700">
-                      (resets next-year NCB to 0%)
-                    </span>
-                  ) : null}
-                </span>
-              </label>
-
-              {/* Add-on Toggle Chips */}
-              <div>
-                <span className="block text-xs font-semibold text-[var(--text-primary)]">
-                  Add-ons
-                </span>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {COMMON_MOTOR_ADDONS.map((tag) => {
-                    const active = selectedAddons.includes(tag);
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => toggleAddon(tag)}
-                        className={`pressable inline-flex min-h-9 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold ${
-                          active
-                            ? "border-emerald-200 bg-[#ecfdf5] text-[#047857]"
-                            : "border-[var(--border-subtle)] bg-white text-[var(--text-secondary)] hover:border-zinc-300"
-                        }`}
-                      >
-                        {active ? <Check className="h-3.5 w-3.5" strokeWidth={2.4} /> : null}
-                        {tag}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            </section>
-          ) : null}
+            <PolicyAddonPicker
+              selectedAddons={selectedAddons}
+              onChange={setSelectedAddons}
+              policyType={policyType}
+              vehicleCategory={selectedVehicle?.vehicleCategory}
+              fuelType={selectedVehicle?.fuelType}
+              insurerName={insurerName}
+              insurerAddons={insurerAddons}
+              agencyAddons={agencyAddons}
+            />
+          </section>
 
           {/* Section 4: Premium & Notes */}
           <section aria-labelledby="sec-premium" className="space-y-3.5 p-3 sm:p-4">
@@ -884,7 +877,7 @@ function NewPolicyFormContent() {
           idvNum={idvNum}
           ncbPercent={ncbPercent}
           claimTaken={claimTaken}
-          addonsCount={selectedAddons.length}
+          addons={selectedAddons}
           odNum={odNum}
           tpNum={tpNum}
           netNum={netNum}

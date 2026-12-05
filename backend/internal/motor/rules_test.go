@@ -297,3 +297,35 @@ func TestNormalizeClientFilter(t *testing.T) {
 		t.Fatalf("NormalizeCompactSearch = %q, want DL10AJ1001", compact)
 	}
 }
+
+func TestNormalizeAddons(t *testing.T) {
+	cleaned, err := NormalizeAddons([]string{
+		" Zero Dep ",
+		"zero dep",
+		"",
+		"EV Battery & Charger Protect",
+		"Tata AIG Auto Secure – Tyre & Alloy Rim Cover",
+	})
+	if err != nil {
+		t.Fatalf("NormalizeAddons unexpected error: %v", err)
+	}
+	if len(cleaned) != 3 {
+		t.Fatalf("expected 3 deduplicated addons, got %d (%v)", len(cleaned), cleaned)
+	}
+	if cleaned[0] != "Zero Dep" || cleaned[1] != "EV Battery & Charger Protect" {
+		t.Fatalf("unexpected cleaned addons: %v", cleaned)
+	}
+
+	tooLong := "This insurer endorsement name clearly exceeds sixty characters!"
+	if _, err := NormalizeAddons([]string{tooLong}); err == nil {
+		t.Fatalf("expected error for >60-char addon")
+	}
+
+	tooMany := make([]string, 21)
+	for i := range tooMany {
+		tooMany[i] = string(rune('A'+i)) + " Cover"
+	}
+	if _, err := NormalizeAddons(tooMany); err == nil {
+		t.Fatalf("expected error for >20 addons")
+	}
+}

@@ -363,7 +363,7 @@ function SplitDeskRenewalsWorkspace() {
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center lg:justify-end">
-          <div className="relative w-full sm:w-64">
+          <div className="relative w-full sm:w-120">
             <Search
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-zinc-400"
               aria-hidden="true"

@@ -1479,6 +1479,77 @@ func scanPolicyRow(scanner rowScanner, todayIST time.Time) (Policy, error) {
 	return p, nil
 }
 
+// ListPolicyAddonSuggestions returns distinct previously-saved add-on labels from the agency's
+// policies (ordered by frequency), plus an optional insurer-specific subset when insurerName is given.
+func (s *Store) ListPolicyAddonSuggestions(ctx context.Context, insurerName string) (PolicyAddonSuggestions, error) {
+	result := PolicyAddonSuggestions{
+		InsurerAddons: make([]string, 0),
+		AgencyAddons:  make([]string, 0),
+	}
+
+	const agencySQL = `
+		SELECT addon
+		FROM (
+			SELECT TRIM(unnest(addons)) AS addon
+			FROM policies
+			WHERE cardinality(addons) > 0
+		) t
+		WHERE addon <> ''
+		GROUP BY addon
+		ORDER BY COUNT(*) DESC, addon ASC
+		LIMIT 50
+	`
+	agencyRows, err := s.pool.Query(ctx, agencySQL)
+	if err != nil {
+		return PolicyAddonSuggestions{}, fmt.Errorf("list agency policy addons: %w", err)
+	}
+	defer agencyRows.Close()
+	for agencyRows.Next() {
+		var tag string
+		if err := agencyRows.Scan(&tag); err != nil {
+			return PolicyAddonSuggestions{}, fmt.Errorf("scan agency policy addon: %w", err)
+		}
+		result.AgencyAddons = append(result.AgencyAddons, tag)
+	}
+	if err := agencyRows.Err(); err != nil {
+		return PolicyAddonSuggestions{}, fmt.Errorf("iterate agency policy addons: %w", err)
+	}
+
+	insurer := strings.TrimSpace(insurerName)
+	if insurer != "" {
+		const insurerSQL = `
+			SELECT addon
+			FROM (
+				SELECT TRIM(unnest(addons)) AS addon
+				FROM policies
+				WHERE LOWER(insurer_name) = LOWER($1)
+				  AND cardinality(addons) > 0
+			) t
+			WHERE addon <> ''
+			GROUP BY addon
+			ORDER BY COUNT(*) DESC, addon ASC
+			LIMIT 30
+		`
+		insurerRows, err := s.pool.Query(ctx, insurerSQL, insurer)
+		if err != nil {
+			return PolicyAddonSuggestions{}, fmt.Errorf("list insurer policy addons: %w", err)
+		}
+		defer insurerRows.Close()
+		for insurerRows.Next() {
+			var tag string
+			if err := insurerRows.Scan(&tag); err != nil {
+				return PolicyAddonSuggestions{}, fmt.Errorf("scan insurer policy addon: %w", err)
+			}
+			result.InsurerAddons = append(result.InsurerAddons, tag)
+		}
+		if err := insurerRows.Err(); err != nil {
+			return PolicyAddonSuggestions{}, fmt.Errorf("iterate insurer policy addons: %w", err)
+		}
+	}
+
+	return result, nil
+}
+
 func derefString(v *string) string {
 	if v == nil {
 		return ""

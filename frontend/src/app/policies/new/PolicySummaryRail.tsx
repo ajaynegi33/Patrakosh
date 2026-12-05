@@ -38,7 +38,7 @@ interface PolicySummaryRailProps {
   idvNum: number;
   ncbPercent: number;
   claimTaken: boolean;
-  addonsCount: number;
+  addons: string[];
   odNum: number;
   tpNum: number;
   netNum: number;
@@ -59,7 +59,7 @@ export function PolicySummaryRail({
   idvNum,
   ncbPercent,
   claimTaken,
-  addonsCount,
+  addons,
   odNum,
   tpNum,
   netNum,
@@ -153,15 +153,34 @@ export function PolicySummaryRail({
                   </span>
                 </dd>
               </div>
-              {addonsCount > 0 ? (
-                <div className="flex items-baseline justify-between gap-3">
-                  <dt className="text-[var(--text-secondary)]">Add-ons</dt>
-                  <dd className="tabular-figures text-right font-medium text-[var(--text-primary)]">
-                    {addonsCount} selected
-                  </dd>
-                </div>
-              ) : null}
             </>
+          ) : null}
+
+          {addons.length > 0 ? (
+            <div className="space-y-1.5 pt-0.5">
+              <div className="flex items-baseline justify-between gap-3">
+                <dt className="text-[var(--text-secondary)]">Add-ons</dt>
+                <dd className="tabular-figures text-right font-medium text-[var(--text-primary)]">
+                  {addons.length} selected
+                </dd>
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {addons.slice(0, 6).map((tag) => (
+                  <span
+                    key={tag}
+                    className="max-w-full truncate rounded-md border border-emerald-200/80 bg-[#ecfdf5] px-1.5 py-0.5 text-[10px] font-semibold text-[#047857]"
+                    title={tag}
+                  >
+                    {tag}
+                  </span>
+                ))}
+                {addons.length > 6 ? (
+                  <span className="tabular-figures rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600">
+                    +{addons.length - 6} more
+                  </span>
+                ) : null}
+              </div>
+            </div>
           ) : null}
         </dl>
 

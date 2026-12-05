@@ -328,3 +328,8 @@ type RenewPolicyInput struct {
 	FollowupNotes          string
 	CreatedByUser          string
 }
+
+type PolicyAddonSuggestions struct {
+	InsurerAddons []string `json:"insurerAddons"`
+	AgencyAddons  []string `json:"agencyAddons"`
+}

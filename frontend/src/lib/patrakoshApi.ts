@@ -463,6 +463,18 @@ export function listRenewals(params: {
   return apiRequest(`/api/v1/policies/renewals?${qs.toString()}`, { method: "GET" });
 }
 
+export interface PolicyAddonSuggestions {
+  insurerAddons: string[];
+  agencyAddons: string[];
+}
+
+export function listPolicyAddonSuggestions(insurer?: string): Promise<PolicyAddonSuggestions> {
+  const qs = new URLSearchParams();
+  if (insurer?.trim()) qs.set("insurer", insurer.trim());
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+  return apiRequest(`/api/v1/policies/addons${suffix}`, { method: "GET" });
+}
+
 export function createPolicy(payload: {
   vehicleId: string;
   insurerName: string;

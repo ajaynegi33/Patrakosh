@@ -72,6 +72,7 @@ func (h *MotorHandler) RegisterRoutes(mux *http.ServeMux) {
 
 	// Policies & Renewals Queue
 	mux.Handle("GET /api/v1/policies/renewals", requireAuth(http.HandlerFunc(h.handleListRenewals)))
+	mux.Handle("GET /api/v1/policies/addons", requireAuth(http.HandlerFunc(h.handleListPolicyAddonSuggestions)))
 	mux.Handle("POST /api/v1/policies", requireAuth(http.HandlerFunc(h.handleCreatePolicy)))
 	mux.Handle("GET /api/v1/policies/{id}", requireAuth(http.HandlerFunc(h.handleGetPolicyDetail)))
 	mux.Handle("PATCH /api/v1/policies/{id}", requireAuth(http.HandlerFunc(h.handleUpdatePolicy)))
@@ -639,6 +640,21 @@ func (h *MotorHandler) handleListRenewals(w http.ResponseWriter, r *http.Request
 		"offset":     offset,
 		"hasMore":    offset+len(items) < totalCount,
 	})
+}
+
+func (h *MotorHandler) handleListPolicyAddonSuggestions(w http.ResponseWriter, r *http.Request) {
+	insurer := strings.TrimSpace(r.URL.Query().Get("insurer"))
+	if len(insurer) > motor.MaxInsurerNameLength {
+		insurer = insurer[:motor.MaxInsurerNameLength]
+	}
+
+	suggestions, err := h.store.ListPolicyAddonSuggestions(r.Context(), insurer)
+	if err != nil {
+		h.logger.Error("list policy addon suggestions failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to load add-on suggestions")
+		return
+	}
+	writeJSON(w, http.StatusOK, suggestions)
 }
 
 type createPolicyRequest struct {
