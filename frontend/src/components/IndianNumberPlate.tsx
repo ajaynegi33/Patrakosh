@@ -56,7 +56,7 @@ export function IndianNumberPlate({
       </span>
       <span
         className={`inline-flex items-center whitespace-nowrap ${
-          isSmall ? "px-1.5 py-1" : "px-2 py-1"
+          isSmall ? "px-1.5 py-1" : "px-1.5 py-1"
         }`}
       >
         {formatted}
