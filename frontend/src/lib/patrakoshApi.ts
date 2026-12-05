@@ -537,6 +537,32 @@ export function createPolicy(payload: {
   });
 }
 
+export interface SplitPolicyLegInput {
+  insurerName: string;
+  policyNumber?: string;
+  policyStartDate: string;
+  policyExpiryDate?: string;
+  insuredDeclaredValueInr?: number;
+  noClaimBonusPercent?: number;
+  claimTakenPreviousYear?: boolean;
+  addons?: string[];
+  ownDamagePremiumInr?: number;
+  thirdPartyPremiumInr?: number;
+  gstAmountInr?: number;
+  followupNotes?: string;
+}
+
+export function createSplitPolicies(payload: {
+  vehicleId: string;
+  od: SplitPolicyLegInput;
+  tp: SplitPolicyLegInput;
+}): Promise<{ odPolicy: PolicyRecord; tpPolicy: PolicyRecord }> {
+  return apiRequest("/api/v1/policies/split", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
 export function updatePolicy(
   policyId: string,
   payload: Partial<{

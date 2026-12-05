@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ArrowLeft, RotateCcw } from "lucide-react";
+import { AlertTriangle, ArrowLeft, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { ComboboxInput } from "@/components/Dropdown";
@@ -21,6 +21,7 @@ import {
 } from "@/lib/policyPremium";
 import {
   createPolicy,
+  createSplitPolicies,
   getClientDetail,
   listPolicyAddonSuggestions,
   type ClientDetail,
@@ -37,17 +38,38 @@ import { PolicySummaryRail } from "./PolicySummaryRail";
 
 const FORM_ID = "new-policy-form";
 
-const TOP_INSURER_CHIPS = INDIAN_MOTOR_INSURERS.slice(0, 6);
+type EntryMode = PolicyType | "SPLIT";
 
-const POLICY_TYPES: ReadonlyArray<{
-  value: PolicyType;
+const COVERAGE_MODES: ReadonlyArray<{
+  value: EntryMode;
   label: string;
   shortLabel: string;
   hint: string;
 }> = [
-  { value: "COMPREHENSIVE", label: "Comprehensive", shortLabel: "Comprehensive", hint: "OD + TP" },
-  { value: "SAOD", label: "Standalone OD", shortLabel: "SAOD", hint: "OD only" },
-  { value: "TP_ONLY", label: "Third-Party", shortLabel: "Third-Party", hint: "Liability only" },
+  {
+    value: "COMPREHENSIVE",
+    label: "1 Company · Full",
+    shortLabel: "Full Cover",
+    hint: "OD + TP together",
+  },
+  {
+    value: "SPLIT",
+    label: "2 Companies · Split",
+    shortLabel: "2 Companies",
+    hint: "OD + TP in 1 save",
+  },
+  {
+    value: "SAOD",
+    label: "Own Damage Only",
+    shortLabel: "OD Only",
+    hint: "TP is separate",
+  },
+  {
+    value: "TP_ONLY",
+    label: "Third-Party Only",
+    shortLabel: "TP Only",
+    hint: "Legal cover only",
+  },
 ];
 
 const NCB_SLABS = [0, 20, 25, 35, 45, 50] as const;
@@ -83,17 +105,27 @@ function NewPolicyFormContent() {
   const preselectedClientId = searchParams.get("clientId") ?? "";
   const preselectedVehicleId = searchParams.get("vehicleId") ?? "";
   const rawPreselectedType = (searchParams.get("policyType") ?? "").toUpperCase();
-  const initialPolicyType: PolicyType =
-    rawPreselectedType === "SAOD" || rawPreselectedType === "TP_ONLY"
+  const hasExplicitPreselectedType =
+    rawPreselectedType === "SAOD" ||
+    rawPreselectedType === "TP_ONLY" ||
+    rawPreselectedType === "SPLIT" ||
+    rawPreselectedType === "COMPREHENSIVE";
+  const initialEntryMode: EntryMode =
+    rawPreselectedType === "SAOD" ||
+    rawPreselectedType === "TP_ONLY" ||
+    rawPreselectedType === "SPLIT"
       ? rawPreselectedType
       : "COMPREHENSIVE";
 
   const formRef = useRef<HTMLFormElement>(null);
   const clientSectionRef = useRef<HTMLElement>(null);
   const insurerInputRef = useRef<HTMLInputElement>(null);
+  const tpInsurerInputRef = useRef<HTMLInputElement>(null);
   const odInputRef = useRef<HTMLInputElement>(null);
   const tpInputRef = useRef<HTMLInputElement>(null);
   const gstInputRef = useRef<HTMLInputElement>(null);
+  const splitTpPremiumRef = useRef<HTMLInputElement>(null);
+  const splitTpGstRef = useRef<HTMLInputElement>(null);
   useFormAriaSync(formRef);
 
   const [selectedClientId, setSelectedClientId] = useState(preselectedClientId);
@@ -109,12 +141,25 @@ function NewPolicyFormContent() {
   const [quickClientInitialQuery, setQuickClientInitialQuery] = useState("");
   const [quickVehicleOpen, setQuickVehicleOpen] = useState(false);
 
-  const [policyType, setPolicyType] = useState<PolicyType>(initialPolicyType);
+  const [entryMode, setEntryMode] = useState<EntryMode>(initialEntryMode);
+  const [modeManuallyPicked, setModeManuallyPicked] = useState(hasExplicitPreselectedType);
   const [insurerName, setInsurerName] = useState("");
   const [initialTodayISO] = useState(() => getTodayISTISO());
   const [startDate, setStartDate] = useState(initialTodayISO);
   const [expiryDate, setExpiryDate] = useState(() => calculateYearsExpiryISO(initialTodayISO, 1));
   const [tpExpiryDate, setTpExpiryDate] = useState("");
+
+  // Policy 2 (Third-Party) state used when entryMode === "SPLIT"
+  const [splitTpInsurerName, setSplitTpInsurerName] = useState("");
+  const [splitTpPolicyNumber, setSplitTpPolicyNumber] = useState("");
+  const [splitTpStartDate, setSplitTpStartDate] = useState(initialTodayISO);
+  const [splitTpExpiryDate, setSplitTpExpiryDate] = useState(() =>
+    calculateYearsExpiryISO(initialTodayISO, 1),
+  );
+  const [splitTpPremium, setSplitTpPremium] = useState("");
+  const [splitTpGstOverride, setSplitTpGstOverride] = useState("");
+  const [splitTpAddons, setSplitTpAddons] = useState<string[]>([]);
+  const [splitTpInsurerAddons, setSplitTpInsurerAddons] = useState<string[]>([]);
 
   const [idvInput, setIdvInput] = useState("");
   const [ncbPercent, setNcbPercent] = useState<number>(0);
@@ -185,8 +230,29 @@ function NewPolicyFormContent() {
     };
   }, [insurerName]);
 
-  const isTpOnly = policyType === "TP_ONLY";
-  const isSaod = policyType === "SAOD";
+  useEffect(() => {
+    if (entryMode !== "SPLIT") return;
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void listPolicyAddonSuggestions(splitTpInsurerName)
+        .then((res) => {
+          if (cancelled) return;
+          setSplitTpInsurerAddons(res.insurerAddons ?? []);
+        })
+        .catch(() => {
+          // Non-fatal.
+        });
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [entryMode, splitTpInsurerName]);
+
+  const isSplitMode = entryMode === "SPLIT";
+  const policyType: PolicyType = isSplitMode ? "SAOD" : entryMode;
+  const isTpOnly = entryMode === "TP_ONLY";
+  const isSaod = entryMode === "SAOD";
 
   const idvNum = isTpOnly ? 0 : Math.max(0, Number.parseFloat(idvInput) || 0);
   const premiumCalc = calculatePolicyPremium({
@@ -208,16 +274,42 @@ function NewPolicyFormContent() {
     gcvRecommendedGst,
   } = premiumCalc;
 
+  const splitTpCalc = calculatePolicyPremium({
+    policyType: "TP_ONLY",
+    odInput: "",
+    tpInput: splitTpPremium,
+    gstOverrideInput: splitTpGstOverride,
+  });
+  const splitTpCheck = validatePolicyPremiumForm("TP_ONLY", splitTpCalc);
+
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) ?? null;
   const activeVehiclePolicies = selectedVehicle?.activePolicies ?? [];
   const pairedTpPolicy = activeVehiclePolicies.find((p) => p.policyType === "TP_ONLY") ?? null;
   const pairedSaodPolicy = activeVehiclePolicies.find((p) => p.policyType === "SAOD") ?? null;
+  const activeSplitConflict =
+    entryMode === "COMPREHENSIVE"
+      ? (activeVehiclePolicies.find(
+          (p) => (p.policyType === "SAOD" || p.policyType === "TP_ONLY") && p.daysRemaining >= 0,
+        ) ?? null)
+      : null;
   const prevPolicy =
     activeVehiclePolicies.find((p) => p.policyType === policyType) ??
     selectedVehicle?.latestPolicy ??
     null;
   const isGcvVehicle = selectedVehicle?.vehicleCategory === "GCV";
   const isTwoWheeler = selectedVehicle?.vehicleCategory === "2W";
+
+  // Smart auto-selection: when a vehicle already has ONE active split half (SAOD or TP_ONLY),
+  // automatically pick the missing complementary half so non-technical staff never overwrite it
+  // with the default Comprehensive mode.
+  useEffect(() => {
+    if (modeManuallyPicked || !selectedVehicle) return;
+    if (pairedSaodPolicy && !pairedTpPolicy) {
+      setEntryMode("TP_ONLY");
+    } else if (pairedTpPolicy && !pairedSaodPolicy) {
+      setEntryMode("SAOD");
+    }
+  }, [modeManuallyPicked, selectedVehicle, pairedSaodPolicy, pairedTpPolicy]);
 
   useEffect(() => {
     if (isSaod && pairedTpPolicy && !tpExpiryDate) {
@@ -229,12 +321,13 @@ function NewPolicyFormContent() {
     setGstOverride(String(gcvRecommendedGst));
   };
 
-  const handlePolicyTypeChange = (nextType: PolicyType) => {
-    setPolicyType(nextType);
+  const handleEntryModeChange = (nextMode: EntryMode) => {
+    setModeManuallyPicked(true);
+    setEntryMode(nextMode);
     if (gstOverride.trim() !== "") {
       setGstOverride("");
     }
-    if (nextType === "TP_ONLY") {
+    if (nextMode === "TP_ONLY") {
       const { next, removed } = stripOdOnlyAddons(selectedAddons);
       if (removed.length > 0) {
         setSelectedAddons(next);
@@ -246,7 +339,8 @@ function NewPolicyFormContent() {
   const applyPreviousPolicyDefaults = () => {
     if (!prevPolicy) return;
     setInsurerName(prevPolicy.insurerName);
-    setPolicyType(prevPolicy.policyType);
+    setModeManuallyPicked(true);
+    setEntryMode(prevPolicy.policyType);
     setNcbPercent(prevPolicy.suggestedNextNcbPercent);
     setClaimTaken(false);
     if (prevPolicy.addons?.length) {
@@ -269,7 +363,11 @@ function NewPolicyFormContent() {
     }
 
     if (!insurerName.trim()) {
-      toast.error("Enter the insurance company name.");
+      toast.error(
+        isSplitMode
+          ? "Enter the Own Damage (OD) insurance company name."
+          : "Enter the insurance company name.",
+      );
       insurerInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       insurerInputRef.current?.focus();
       return;
@@ -289,6 +387,64 @@ function NewPolicyFormContent() {
     }
 
     const fd = new FormData(event.currentTarget);
+    const notesValue = String(fd.get("followupNotes") ?? "").trim();
+
+    if (isSplitMode) {
+      if (!splitTpInsurerName.trim()) {
+        toast.error("Enter the Third-Party (TP) insurance company name.");
+        tpInsurerInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        tpInsurerInputRef.current?.focus();
+        return;
+      }
+      if (!splitTpCheck.valid) {
+        toast.error(splitTpCheck.error ?? "Enter valid Third-Party premium details before saving.");
+        const targetRef =
+          splitTpCheck.missingField === "gst" ? splitTpGstRef : splitTpPremiumRef;
+        targetRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+        targetRef.current?.focus();
+        return;
+      }
+
+      setIsSaving(true);
+      try {
+        await createSplitPolicies({
+          vehicleId: selectedVehicleId,
+          od: {
+            insurerName: insurerName.trim(),
+            policyNumber: String(fd.get("policyNumber") ?? "").trim(),
+            policyStartDate: startDate,
+            policyExpiryDate: expiryDate || undefined,
+            insuredDeclaredValueInr: idvNum,
+            noClaimBonusPercent: ncbPercent,
+            claimTakenPreviousYear: claimTaken,
+            addons: selectedAddons,
+            ownDamagePremiumInr: odNum,
+            gstAmountInr: isCustomGst ? gstNum : undefined,
+            followupNotes: notesValue,
+          },
+          tp: {
+            insurerName: splitTpInsurerName.trim(),
+            policyNumber: splitTpPolicyNumber.trim(),
+            policyStartDate: splitTpStartDate,
+            policyExpiryDate: splitTpExpiryDate || undefined,
+            addons: splitTpAddons,
+            thirdPartyPremiumInr: splitTpCalc.tp,
+            gstAmountInr: splitTpCalc.isCustomGst ? splitTpCalc.gst : undefined,
+            followupNotes: notesValue,
+          },
+        });
+        toast.success("Saved both Own Damage & Third-Party policies", {
+          description: `${insurerName.trim()} (OD) + ${splitTpInsurerName.trim()} (TP) are both active.`,
+        });
+        router.push(`/clients/view?id=${encodeURIComponent(selectedClientId)}`);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Unable to save split policies. Try again.");
+      } finally {
+        setIsSaving(false);
+      }
+      return;
+    }
+
     setIsSaving(true);
     try {
       await createPolicy({
@@ -306,10 +462,10 @@ function NewPolicyFormContent() {
         ownDamagePremiumInr: odNum,
         thirdPartyPremiumInr: tpNum,
         gstAmountInr: isCustomGst ? gstNum : undefined,
-        followupNotes: String(fd.get("followupNotes") ?? "").trim(),
+        followupNotes: notesValue,
       });
       if (policyType === "SAOD" && !pairedTpPolicy) {
-        toast.success("Standalone OD policy saved", {
+        toast.success("Own Damage (SAOD) policy saved", {
           description: "Need to record Third-Party cover from another insurer?",
           action: {
             label: "Add Third-Party →",
@@ -321,9 +477,9 @@ function NewPolicyFormContent() {
         });
       } else if (policyType === "TP_ONLY" && !pairedSaodPolicy) {
         toast.success("Third-Party policy saved", {
-          description: "Need to record Standalone OD from another insurer?",
+          description: "Need to record Own Damage from another insurer?",
           action: {
-            label: "Add Standalone OD →",
+            label: "Add Own Damage →",
             onClick: () =>
               router.push(
                 `/policies/new?clientId=${encodeURIComponent(selectedClientId)}&vehicleId=${encodeURIComponent(selectedVehicleId)}&policyType=SAOD`,
@@ -444,28 +600,28 @@ function NewPolicyFormContent() {
               </p>
             </div>
 
-            {/* 3-Way Segmented Policy Type */}
+            {/* 4-Way Plain-English Coverage Selector */}
             <div>
               <span className="block text-xs font-semibold text-[var(--text-primary)]">
-                Policy type <span className="text-red-600" aria-hidden="true">*</span>
+                How is this vehicle insured? <span className="text-red-600" aria-hidden="true">*</span>
               </span>
               <div
                 role="radiogroup"
-                aria-label="Policy type"
-                className="mt-1.5 grid grid-cols-3 gap-1 rounded-xl bg-[var(--surface-muted)] p-1"
+                aria-label="Coverage mode"
+                className="mt-1.5 grid grid-cols-2 gap-1 rounded-xl bg-[var(--surface-muted)] p-1 sm:grid-cols-4"
               >
-                {POLICY_TYPES.map((option) => {
-                  const active = policyType === option.value;
+                {COVERAGE_MODES.map((option) => {
+                  const active = entryMode === option.value;
                   return (
                     <button
                       key={option.value}
                       type="button"
                       role="radio"
                       aria-checked={active}
-                      onClick={() => handlePolicyTypeChange(option.value)}
-                      className={`pressable min-h-11 rounded-lg px-1.5 py-1.5 text-center sm:px-2 ${
+                      onClick={() => handleEntryModeChange(option.value)}
+                      className={`pressable min-h-12 rounded-lg px-2 py-1.5 text-center ${
                         active
-                          ? "bg-white text-[var(--text-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+                          ? "bg-white text-[var(--text-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.08)] ring-1 ring-emerald-200"
                           : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
                       }`}
                     >
@@ -480,25 +636,78 @@ function NewPolicyFormContent() {
                   );
                 })}
               </div>
-              <p className="mt-1.5 text-[11px] text-[var(--text-secondary)]">
-                Different companies for OD &amp; TP? Save <strong>Standalone OD</strong> for one
-                insurer and <strong>Third-Party</strong> for the other — both stay active together.
-              </p>
-              {isSaod && pairedTpPolicy ? (
-                <div className="mt-2 rounded-xl border border-emerald-200 bg-[#ecfdf5]/70 px-3 py-2 text-xs text-[#047857]">
-                  Paired with active <strong>Third-Party</strong> from{" "}
-                  <strong>{pairedTpPolicy.insurerName}</strong> (expires{" "}
-                  {formatIndianDate(pairedTpPolicy.policyExpiryDate)}).
+
+              {isSplitMode ? (
+                <div className="mt-2 rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs text-sky-900">
+                  <strong>Two-company split cover:</strong> Enter <strong>Own Damage (Company A)</strong>{" "}
+                  below and <strong>Third-Party (Company B)</strong> in the section underneath. Both
+                  policies save together and track renewals separately.
                 </div>
               ) : null}
+
+              {isSaod && pairedTpPolicy ? (
+                <div className="mt-2 rounded-xl border border-emerald-200 bg-[#ecfdf5]/70 px-3 py-2 text-xs text-[#047857]">
+                  Vehicle already has active <strong>Third-Party</strong> with{" "}
+                  <strong>{pairedTpPolicy.insurerName}</strong> (expires{" "}
+                  {formatIndianDate(pairedTpPolicy.policyExpiryDate)}). Saving Own Damage keeps{" "}
+                  <strong>both</strong> policies active.
+                </div>
+              ) : null}
+
               {isTpOnly && pairedSaodPolicy ? (
                 <div className="mt-2 rounded-xl border border-emerald-200 bg-[#ecfdf5]/70 px-3 py-2 text-xs text-[#047857]">
-                  Paired with active <strong>Standalone OD</strong> from{" "}
+                  Vehicle already has active <strong>Own Damage (SAOD)</strong> with{" "}
                   <strong>{pairedSaodPolicy.insurerName}</strong> (expires{" "}
-                  {formatIndianDate(pairedSaodPolicy.policyExpiryDate)}).
+                  {formatIndianDate(pairedSaodPolicy.policyExpiryDate)}). Saving Third-Party keeps{" "}
+                  <strong>both</strong> policies active.
+                </div>
+              ) : null}
+
+              {activeSplitConflict ? (
+                <div
+                  role="alert"
+                  className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs text-amber-950"
+                >
+                  <div className="flex min-w-0 flex-1 items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                    <p>
+                      This vehicle already has an active{" "}
+                      <strong>
+                        {activeSplitConflict.policyType === "SAOD" ? "Own Damage (SAOD)" : "Third-Party"}
+                      </strong>{" "}
+                      policy with <strong>{activeSplitConflict.insurerName}</strong> (expires{" "}
+                      {formatIndianDate(activeSplitConflict.policyExpiryDate)}). Saving a{" "}
+                      <strong>Comprehensive</strong> policy will mark it as Replaced/Renewed.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleEntryModeChange(
+                        activeSplitConflict.policyType === "SAOD" ? "TP_ONLY" : "SAOD",
+                      )
+                    }
+                    className="pressable shrink-0 rounded-lg border border-amber-400 bg-white px-2.5 py-1.5 text-xs font-semibold text-amber-900 hover:bg-amber-100"
+                  >
+                    Switch to{" "}
+                    {activeSplitConflict.policyType === "SAOD"
+                      ? "Add Third-Party Only"
+                      : "Add Own Damage Only"}
+                  </button>
                 </div>
               ) : null}
             </div>
+
+            {isSplitMode ? (
+              <div className="flex items-center gap-2 pt-1">
+                <span className="rounded-md bg-sky-100 px-2 py-0.5 text-[11px] font-bold text-sky-900">
+                  Policy 1 · Own Damage (OD)
+                </span>
+                <span className="text-xs text-[var(--text-secondary)]">
+                  Company covering vehicle theft &amp; accident damage
+                </span>
+              </div>
+            ) : null}
 
             {/* Insurer + Policy Number */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -507,7 +716,8 @@ function NewPolicyFormContent() {
                   htmlFor="pol-insurer"
                   className="block text-xs font-semibold text-[var(--text-primary)]"
                 >
-                  Insurer <span className="text-red-600" aria-hidden="true">*</span>
+                  {isSplitMode ? "Own Damage (OD) insurer" : "Insurer"}{" "}
+                  <span className="text-red-600" aria-hidden="true">*</span>
                 </label>
                 <div className="mt-1">
                   <ComboboxInput
@@ -534,7 +744,7 @@ function NewPolicyFormContent() {
                   htmlFor="pol-number"
                   className="block text-xs font-semibold text-[var(--text-primary)]"
                 >
-                  Policy number (optional)
+                  {isSplitMode ? "OD policy number (optional)" : "Policy number (optional)"}
                 </label>
                 <input
                   id="pol-number"
@@ -544,9 +754,6 @@ function NewPolicyFormContent() {
                   placeholder="2311204958120300"
                   className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono uppercase text-[var(--text-primary)] placeholder:font-sans placeholder:normal-case"
                 />
-                {/* <span className="mt-1 block text-[11px] text-[var(--text-secondary)]">
-                  Leave blank if the PDF hasn&apos;t arrived yet.
-                </span> */}
               </div>
             </div>
 
@@ -882,7 +1089,7 @@ function NewPolicyFormContent() {
                 </div>
               ) : null}
 
-              {!isSaod ? (
+              {!isSaod && !isSplitMode ? (
                 <div>
                   <div className="flex items-baseline justify-between gap-1">
                     <label
@@ -927,7 +1134,7 @@ function NewPolicyFormContent() {
                   htmlFor="pol-gst"
                   className="block text-xs font-semibold text-[var(--text-primary)]"
                 >
-                  GST override (optional)
+                  {isSplitMode ? "OD GST override (optional)" : "GST override (optional)"}
                 </label>
                 <div className="relative mt-1">
                   <span
@@ -963,23 +1170,287 @@ function NewPolicyFormContent() {
               </p>
             ) : null}
 
-            <div>
-              <label
-                htmlFor="pol-notes"
-                className="block text-xs font-semibold text-[var(--text-primary)]"
-              >
-                Follow-up notes (optional)
-              </label>
-              <textarea
-                id="pol-notes"
-                name="followupNotes"
-                rows={2}
-                maxLength={1000}
-                placeholder="Prefers evening WhatsApp reminder before renewal"
-                className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)]"
-              />
-            </div>
+            {!isSplitMode ? (
+              <div>
+                <label
+                  htmlFor="pol-notes"
+                  className="block text-xs font-semibold text-[var(--text-primary)]"
+                >
+                  Follow-up notes (optional)
+                </label>
+                <textarea
+                  id="pol-notes"
+                  name="followupNotes"
+                  rows={2}
+                  maxLength={1000}
+                  placeholder="Prefers evening WhatsApp reminder before renewal"
+                  className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+                />
+              </div>
+            ) : null}
           </section>
+
+          {/* Policy 2 — Third-Party (TP) Section when entering 2 Companies · Split OD + TP */}
+          {isSplitMode ? (
+            <section
+              aria-labelledby="sec-split-tp"
+              className="space-y-3.5 bg-amber-50/25 p-3 sm:p-4"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <span className="rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                    Policy 2 · Third-Party (TP)
+                  </span>
+                  <h2
+                    id="sec-split-tp"
+                    className="heading-tight text-sm font-bold text-[var(--text-primary)]"
+                  >
+                    Mandatory legal liability insurer
+                  </h2>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {splitTpCalc.isCustomGst ? (
+                    <button
+                      type="button"
+                      onClick={() => setSplitTpGstOverride("")}
+                      className="pressable rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 py-1 text-[11px] font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
+                      Reset 18% GST
+                    </button>
+                  ) : null}
+                  {splitTpCalc.tp > 0 || isGcvVehicle ? (
+                    <button
+                      type="button"
+                      onClick={() => setSplitTpGstOverride(String(splitTpCalc.gcvRecommendedGst))}
+                      className={`pressable rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                        isGcvVehicle
+                          ? "border-emerald-200 bg-[#ecfdf5] text-[#047857]"
+                          : "border-[var(--border-subtle)] bg-white text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                      }`}
+                    >
+                      12% GCV TP
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="field-group">
+                  <label
+                    htmlFor="split-tp-insurer"
+                    className="block text-xs font-semibold text-[var(--text-primary)]"
+                  >
+                    Third-Party (TP) insurer <span className="text-red-600" aria-hidden="true">*</span>
+                  </label>
+                  <div className="mt-1">
+                    <ComboboxInput
+                      inputRef={tpInsurerInputRef}
+                      id="split-tp-insurer"
+                      name="splitTpInsurerName"
+                      required
+                      maxLength={100}
+                      value={splitTpInsurerName}
+                      onChange={setSplitTpInsurerName}
+                      options={INDIAN_MOTOR_INSURERS}
+                      dataError="split-tp-insurer-error"
+                      placeholder="ICICI Lombard"
+                      className="min-h-11 rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+                    />
+                  </div>
+                  <p id="split-tp-insurer-error" className="field-error-msg">
+                    Enter the Third-Party insurance company name.
+                  </p>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="split-tp-number"
+                    className="block text-xs font-semibold text-[var(--text-primary)]"
+                  >
+                    TP policy number (optional)
+                  </label>
+                  <input
+                    id="split-tp-number"
+                    type="text"
+                    maxLength={64}
+                    value={splitTpPolicyNumber}
+                    onChange={(e) => setSplitTpPolicyNumber(e.target.value)}
+                    placeholder="3005/29104810/00/000"
+                    className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono uppercase text-[var(--text-primary)] placeholder:font-sans placeholder:normal-case"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label
+                    htmlFor="split-tp-start"
+                    className="block text-xs font-semibold text-[var(--text-primary)]"
+                  >
+                    TP start date <span className="text-red-600" aria-hidden="true">*</span>
+                  </label>
+                  <input
+                    id="split-tp-start"
+                    type="date"
+                    required
+                    value={splitTpStartDate}
+                    onChange={(e) => {
+                      setSplitTpStartDate(e.target.value);
+                      setSplitTpExpiryDate(calculateYearsExpiryISO(e.target.value, 1));
+                    }}
+                    className="tabular-figures mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <label
+                      htmlFor="split-tp-expiry"
+                      className="block text-xs font-semibold text-[var(--text-primary)]"
+                    >
+                      TP expiry date <span className="text-red-600" aria-hidden="true">*</span>
+                    </label>
+                    <div className="flex items-center gap-1">
+                      {([1, 3, 5] as const).map((yr) => (
+                        <button
+                          key={yr}
+                          type="button"
+                          onClick={() =>
+                            setSplitTpExpiryDate(calculateYearsExpiryISO(splitTpStartDate, yr))
+                          }
+                          className={`pressable rounded-md border px-1.5 py-0.5 text-[11px] font-semibold ${
+                            (yr === 5 && isTwoWheeler) || (yr === 3 && !isTwoWheeler)
+                              ? "border-emerald-200 bg-[#ecfdf5] text-[#047857]"
+                              : "border-[var(--border-subtle)] bg-white text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                          }`}
+                        >
+                          {yr} yr
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <input
+                    id="split-tp-expiry"
+                    type="date"
+                    required
+                    min={splitTpStartDate}
+                    value={splitTpExpiryDate}
+                    onChange={(e) => setSplitTpExpiryDate(e.target.value)}
+                    className="tabular-figures mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <div className="flex items-baseline justify-between gap-1">
+                    <label
+                      htmlFor="split-tp-prem"
+                      className="text-xs font-semibold text-[var(--text-primary)]"
+                    >
+                      Third-party (TP) premium <span className="text-red-600" aria-hidden="true">*</span>
+                    </label>
+                    {splitTpCalc.tp > 0 ? (
+                      <span className="tabular-figures text-[11px] font-medium text-zinc-500">
+                        {formatINR(splitTpCalc.tp)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="relative mt-1">
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-zinc-400"
+                    >
+                      ₹
+                    </span>
+                    <input
+                      ref={splitTpPremiumRef}
+                      id="split-tp-prem"
+                      type="number"
+                      inputMode="decimal"
+                      required
+                      min="0.01"
+                      step="0.01"
+                      value={splitTpPremium}
+                      onWheel={blurOnWheel}
+                      onChange={(e) => setSplitTpPremium(e.target.value)}
+                      placeholder="e.g. 3416"
+                      className="tabular-figures min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-7 pr-3 text-[var(--text-primary)]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="split-tp-gst"
+                    className="block text-xs font-semibold text-[var(--text-primary)]"
+                  >
+                    TP GST override (optional)
+                  </label>
+                  <div className="relative mt-1">
+                    <span
+                      aria-hidden="true"
+                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-medium text-zinc-400"
+                    >
+                      ₹
+                    </span>
+                    <input
+                      ref={splitTpGstRef}
+                      id="split-tp-gst"
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="0.01"
+                      value={splitTpGstOverride}
+                      onWheel={blurOnWheel}
+                      onChange={(e) => setSplitTpGstOverride(e.target.value)}
+                      placeholder={String(splitTpCalc.autoGst18)}
+                      className="tabular-figures min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-7 pr-3 text-[var(--text-primary)]"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {!splitTpCheck.valid && (splitTpPremium !== "" || splitTpGstOverride !== "") ? (
+                <p role="alert" className="text-xs font-medium text-[#dc2626]">
+                  {splitTpCheck.error}
+                </p>
+              ) : splitTpCheck.warning ? (
+                <p role="status" className="text-xs font-medium text-amber-800">
+                  {splitTpCheck.warning}
+                </p>
+              ) : null}
+
+              <PolicyAddonPicker
+                compact
+                selectedAddons={splitTpAddons}
+                onChange={setSplitTpAddons}
+                policyType="TP_ONLY"
+                vehicleCategory={selectedVehicle?.vehicleCategory}
+                fuelType={selectedVehicle?.fuelType}
+                insurerName={splitTpInsurerName}
+                insurerAddons={splitTpInsurerAddons}
+                agencyAddons={agencyAddons}
+              />
+
+              <div>
+                <label
+                  htmlFor="pol-notes"
+                  className="block text-xs font-semibold text-[var(--text-primary)]"
+                >
+                  Follow-up notes (optional)
+                </label>
+                <textarea
+                  id="pol-notes"
+                  name="followupNotes"
+                  rows={2}
+                  maxLength={1000}
+                  placeholder="Prefers evening WhatsApp reminder before renewal"
+                  className="mt-1 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+                />
+              </div>
+            </section>
+          ) : null}
         </form>
 
         {/* Right Sticky Summary Rail (Desktop) & Bottom Summary + Save Card (Mobile) */}
@@ -1004,13 +1475,30 @@ function NewPolicyFormContent() {
           grossNum={grossNum}
           premiumValid={premiumCheck.valid}
           premiumMissingHint={
-            isSaod
+            isSaod || isSplitMode
               ? "Enter OD premium"
               : isTpOnly
                 ? "Enter TP premium"
                 : "Enter OD & TP premium"
           }
           premiumWarning={premiumCheck.warning}
+          splitSummary={
+            isSplitMode
+              ? {
+                  tpInsurerName: splitTpInsurerName,
+                  tpStartDate: splitTpStartDate,
+                  tpExpiryDate: splitTpExpiryDate,
+                  tpNetNum: splitTpCalc.net,
+                  tpGstNum: splitTpCalc.gst,
+                  tpGrossNum: splitTpCalc.gross,
+                  tpIsCustomGst: splitTpCalc.isCustomGst,
+                  tpEffectiveGstPercent: splitTpCalc.effectiveGstPercent,
+                  tpPremiumValid: splitTpCheck.valid,
+                  tpPremiumWarning: splitTpCheck.warning,
+                  tpAddons: splitTpAddons,
+                }
+              : null
+          }
           isSaving={isSaving}
         />
       </div>

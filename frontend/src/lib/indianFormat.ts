@@ -157,6 +157,7 @@ export interface WhatsAppReminderParams {
   makeAndModel: string;
   policyExpiryDate: string;
   insurerName: string;
+  policyType?: string;
   language?: WhatsAppLanguage;
 }
 
@@ -165,14 +166,33 @@ export function buildWhatsAppReminderText(params: WhatsAppReminderParams): strin
   const formattedDate = formatIndianDate(params.policyExpiryDate);
   const name = params.clientFullName.trim() || "Sir/Madam";
   const lang = params.language ?? "hinglish";
+  const pt = (params.policyType ?? "").toUpperCase();
 
   if (lang === "english") {
-    return `Hello ${name}, your ${params.makeAndModel} (${plate}) motor insurance with ${params.insurerName} expires on ${formattedDate}. Please reply here for your renewal quote.`;
+    const coverLabel =
+      pt === "SAOD"
+        ? "Own Damage (OD) insurance"
+        : pt === "TP_ONLY"
+          ? "Third-Party (TP) insurance"
+          : "motor insurance";
+    return `Hello ${name}, your ${params.makeAndModel} (${plate}) ${coverLabel} with ${params.insurerName} expires on ${formattedDate}. Please reply here for your renewal quote.`;
   }
   if (lang === "hindi") {
-    return `नमस्ते ${name} जी, आपकी ${params.makeAndModel} (${plate}) का ${params.insurerName} मोटर बीमा ${formattedDate} को समाप्त हो रहा है। रिन्यूअल कोट के लिए कृपया यहाँ उत्तर दें।`;
+    const coverLabel =
+      pt === "SAOD"
+        ? "ओन डैमेज (OD) बीमा"
+        : pt === "TP_ONLY"
+          ? "थर्ड-पार्टी (TP) बीमा"
+          : "मोटर बीमा";
+    return `नमस्ते ${name} जी, आपकी ${params.makeAndModel} (${plate}) का ${params.insurerName} ${coverLabel} ${formattedDate} को समाप्त हो रहा है। रिन्यूअल कोट के लिए कृपया यहाँ उत्तर दें।`;
   }
-  return `Namaste ${name} ji, aapki ${params.makeAndModel} (${plate}) ka ${params.insurerName} insurance ${formattedDate} ko expire ho raha hai. Renewal quote ke liye yahan reply kijiye.`;
+  const coverLabel =
+    pt === "SAOD"
+      ? "Own Damage (OD) insurance"
+      : pt === "TP_ONLY"
+        ? "Third-Party (TP) insurance"
+        : "insurance";
+  return `Namaste ${name} ji, aapki ${params.makeAndModel} (${plate}) ka ${params.insurerName} ${coverLabel} ${formattedDate} ko expire ho raha hai. Renewal quote ke liye yahan reply kijiye.`;
 }
 
 /**

@@ -75,6 +75,7 @@ func (h *MotorHandler) RegisterRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/policies/renewals", requireAuth(http.HandlerFunc(h.handleListRenewals)))
 	mux.Handle("GET /api/v1/policies/addons", requireAuth(http.HandlerFunc(h.handleListPolicyAddonSuggestions)))
 	mux.Handle("POST /api/v1/policies", requireAuth(http.HandlerFunc(h.handleCreatePolicy)))
+	mux.Handle("POST /api/v1/policies/split", requireAuth(http.HandlerFunc(h.handleCreateSplitPolicies)))
 	mux.Handle("GET /api/v1/policies/{id}", requireAuth(http.HandlerFunc(h.handleGetPolicyDetail)))
 	mux.Handle("PATCH /api/v1/policies/{id}", requireAuth(http.HandlerFunc(h.handleUpdatePolicy)))
 	mux.Handle("PATCH /api/v1/policies/{id}/followup", requireAuth(http.HandlerFunc(h.handleUpdatePolicyFollowup)))
@@ -728,41 +729,38 @@ type createPolicyRequest struct {
 	FollowupNotes          string   `json:"followupNotes"`
 }
 
-func (h *MotorHandler) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
-	session, _ := SessionFromContext(r.Context())
+type createSplitPoliciesRequest struct {
+	VehicleID string              `json:"vehicleId"`
+	OD        createPolicyRequest `json:"od"`
+	TP        createPolicyRequest `json:"tp"`
+}
 
-	var payload createPolicyRequest
-	if err := decodeJSONStrict(w, r, &payload); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-
-	if !uuidRegex.MatchString(strings.TrimSpace(payload.VehicleID)) {
-		writeError(w, http.StatusBadRequest, "valid vehicleId is required")
-		return
+func buildCreatePolicyInput(payload createPolicyRequest, actorUserID string, forcedPolicyType string) (motor.CreatePolicyInput, error) {
+	vehicleID := strings.TrimSpace(payload.VehicleID)
+	if !uuidRegex.MatchString(vehicleID) {
+		return motor.CreatePolicyInput{}, errors.New("valid vehicleId is required")
 	}
 
 	insurerName, err := validateBoundedString("insurerName", payload.InsurerName, 2, motor.MaxInsurerNameLength)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return motor.CreatePolicyInput{}, err
 	}
 	policyNumber, err := validateOptionalString("policyNumber", strings.ToUpper(payload.PolicyNumber), motor.MaxPolicyNumberLength)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return motor.CreatePolicyInput{}, err
 	}
 
-	policyType := strings.ToUpper(strings.TrimSpace(payload.PolicyType))
+	policyType := forcedPolicyType
+	if policyType == "" {
+		policyType = strings.ToUpper(strings.TrimSpace(payload.PolicyType))
+	}
 	if !motor.IsValidPolicyType(policyType) {
-		writeError(w, http.StatusBadRequest, "policyType must be COMPREHENSIVE, SAOD, or TP_ONLY")
-		return
+		return motor.CreatePolicyInput{}, errors.New("policyType must be COMPREHENSIVE, SAOD, or TP_ONLY")
 	}
 
 	startDate, err := motor.ParseISODate(payload.PolicyStartDate)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "policyStartDate: "+err.Error())
-		return
+		return motor.CreatePolicyInput{}, errors.New("policyStartDate: " + err.Error())
 	}
 
 	var expiryDate time.Time
@@ -771,42 +769,35 @@ func (h *MotorHandler) handleCreatePolicy(w http.ResponseWriter, r *http.Request
 	} else {
 		expiryDate, err = motor.ParseISODate(payload.PolicyExpiryDate)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "policyExpiryDate: "+err.Error())
-			return
+			return motor.CreatePolicyInput{}, errors.New("policyExpiryDate: " + err.Error())
 		}
 	}
 	if expiryDate.Before(startDate) {
-		writeError(w, http.StatusBadRequest, motor.ErrInvalidDateRange.Error())
-		return
+		return motor.CreatePolicyInput{}, motor.ErrInvalidDateRange
 	}
 
 	var tpExpiry *time.Time
 	if payload.ThirdPartyExpiryDate != nil && strings.TrimSpace(*payload.ThirdPartyExpiryDate) != "" {
 		parsedTP, tpErr := motor.ParseISODate(*payload.ThirdPartyExpiryDate)
 		if tpErr != nil {
-			writeError(w, http.StatusBadRequest, "thirdPartyExpiryDate: "+tpErr.Error())
-			return
+			return motor.CreatePolicyInput{}, errors.New("thirdPartyExpiryDate: " + tpErr.Error())
 		}
 		if parsedTP.Before(startDate) {
-			writeError(w, http.StatusBadRequest, "thirdPartyExpiryDate cannot be before policyStartDate")
-			return
+			return motor.CreatePolicyInput{}, errors.New("thirdPartyExpiryDate cannot be before policyStartDate")
 		}
 		tpExpiry = &parsedTP
 	}
 
 	if payload.InsuredDeclaredValue < 0 {
-		writeError(w, http.StatusBadRequest, "insuredDeclaredValueInr cannot be negative")
-		return
+		return motor.CreatePolicyInput{}, errors.New("insuredDeclaredValueInr cannot be negative")
 	}
 	if !motor.IsValidNCBSlab(payload.NoClaimBonusPercent) {
-		writeError(w, http.StatusBadRequest, "noClaimBonusPercent must be 0, 20, 25, 35, 45, or 50")
-		return
+		return motor.CreatePolicyInput{}, errors.New("noClaimBonusPercent must be 0, 20, 25, 35, 45, or 50")
 	}
 
 	addons, err := motor.NormalizeAddons(payload.Addons)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return motor.CreatePolicyInput{}, err
 	}
 	addons = motor.FilterAddonsForPolicyType(policyType, addons)
 
@@ -822,12 +813,10 @@ func (h *MotorHandler) handleCreatePolicy(w http.ResponseWriter, r *http.Request
 		payload.GrossPremiumINR,
 	)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return motor.CreatePolicyInput{}, err
 	}
 	if err := motor.ValidatePolicyPremium(policyType, odINR, tpINR, netINR, gstINR, grossINR, false); err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return motor.CreatePolicyInput{}, err
 	}
 
 	renewalStatus := strings.ToUpper(strings.TrimSpace(payload.RenewalStatus))
@@ -835,37 +824,44 @@ func (h *MotorHandler) handleCreatePolicy(w http.ResponseWriter, r *http.Request
 		renewalStatus = motor.RenewalStatusActive
 	}
 	if !motor.IsValidRenewalStatus(renewalStatus) {
-		writeError(w, http.StatusBadRequest, "invalid renewalStatus")
-		return
+		return motor.CreatePolicyInput{}, errors.New("invalid renewalStatus")
 	}
 
 	var nextFollowup *time.Time
 	if payload.NextFollowupDate != nil && strings.TrimSpace(*payload.NextFollowupDate) != "" {
 		parsedFU, fuErr := motor.ParseISODate(*payload.NextFollowupDate)
 		if fuErr != nil {
-			writeError(w, http.StatusBadRequest, "nextFollowupDate: "+fuErr.Error())
-			return
+			return motor.CreatePolicyInput{}, errors.New("nextFollowupDate: " + fuErr.Error())
 		}
 		nextFollowup = &parsedFU
 	}
 
 	notes, err := validateOptionalString("followupNotes", payload.FollowupNotes, motor.MaxNotesLength)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
-		return
+		return motor.CreatePolicyInput{}, err
 	}
 
-	policy, err := h.store.CreatePolicy(r.Context(), motor.CreatePolicyInput{
-		VehicleID:              strings.TrimSpace(payload.VehicleID),
+	idv := payload.InsuredDeclaredValue
+	ncb := payload.NoClaimBonusPercent
+	claimTaken := payload.ClaimTakenPreviousYear
+	if policyType == motor.PolicyTypeTPOnly {
+		idv = 0
+		ncb = 0
+		claimTaken = false
+		tpExpiry = nil
+	}
+
+	return motor.CreatePolicyInput{
+		VehicleID:              vehicleID,
 		InsurerName:            insurerName,
 		PolicyNumber:           policyNumber,
 		PolicyType:             policyType,
 		PolicyStartDate:        startDate,
 		PolicyExpiryDate:       expiryDate,
 		ThirdPartyExpiryDate:   tpExpiry,
-		InsuredDeclaredValue:   payload.InsuredDeclaredValue,
-		NoClaimBonusPercent:    payload.NoClaimBonusPercent,
-		ClaimTakenPreviousYear: payload.ClaimTakenPreviousYear,
+		InsuredDeclaredValue:   idv,
+		NoClaimBonusPercent:    ncb,
+		ClaimTakenPreviousYear: claimTaken,
 		Addons:                 addons,
 		OwnDamagePremiumINR:    odINR,
 		ThirdPartyPremiumINR:   tpINR,
@@ -875,13 +871,92 @@ func (h *MotorHandler) handleCreatePolicy(w http.ResponseWriter, r *http.Request
 		RenewalStatus:          renewalStatus,
 		NextFollowupDate:       nextFollowup,
 		FollowupNotes:          notes,
-		CreatedByUser:          session.User.ID,
-	}, motor.TodayIST(h.nowFunc()))
+		CreatedByUser:          actorUserID,
+	}, nil
+}
+
+func (h *MotorHandler) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
+	session, _ := SessionFromContext(r.Context())
+
+	var payload createPolicyRequest
+	if err := decodeJSONStrict(w, r, &payload); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	input, err := buildCreatePolicyInput(payload, session.User.ID, "")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	policy, err := h.store.CreatePolicy(r.Context(), input, motor.TodayIST(h.nowFunc()))
 	if err != nil {
 		h.writeStoreError(w, err, "failed to create policy")
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"policy": policy})
+}
+
+func (h *MotorHandler) handleCreateSplitPolicies(w http.ResponseWriter, r *http.Request) {
+	session, _ := SessionFromContext(r.Context())
+
+	var payload createSplitPoliciesRequest
+	if err := decodeJSONStrict(w, r, &payload); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	vehicleID := strings.TrimSpace(payload.VehicleID)
+	if !uuidRegex.MatchString(vehicleID) {
+		writeError(w, http.StatusBadRequest, "valid vehicleId is required")
+		return
+	}
+
+	payload.OD.VehicleID = vehicleID
+	payload.TP.VehicleID = vehicleID
+
+	odInput, err := buildCreatePolicyInput(payload.OD, session.User.ID, motor.PolicyTypeSAOD)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Own Damage policy: "+err.Error())
+		return
+	}
+	tpInput, err := buildCreatePolicyInput(payload.TP, session.User.ID, motor.PolicyTypeTPOnly)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Third-Party policy: "+err.Error())
+		return
+	}
+
+	odPolicy, tpPolicy, err := h.store.CreateSplitPolicies(
+		r.Context(),
+		odInput,
+		tpInput,
+		motor.TodayIST(h.nowFunc()),
+	)
+	if err != nil {
+		h.writeStoreError(w, err, "failed to create split policies")
+		return
+	}
+
+	h.writeAudit(
+		r.Context(),
+		session,
+		"SPLIT_POLICY_CREATED",
+		"vehicle",
+		vehicleID,
+		map[string]any{
+			"odPolicyId": odPolicy.ID,
+			"odInsurer":  odPolicy.InsurerName,
+			"tpPolicyId": tpPolicy.ID,
+			"tpInsurer":  tpPolicy.InsurerName,
+		},
+		extractClientIP(r),
+	)
+
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"odPolicy": odPolicy,
+		"tpPolicy": tpPolicy,
+	})
 }
 
 func (h *MotorHandler) handleGetPolicyDetail(w http.ResponseWriter, r *http.Request) {

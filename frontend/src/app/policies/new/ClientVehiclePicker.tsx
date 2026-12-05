@@ -518,7 +518,21 @@ export function ClientVehiclePicker({
                       <p className="mt-1 truncate text-xs font-semibold text-[var(--text-primary)]">
                         {v.makeAndModel}
                       </p>
-                      {v.latestPolicy ? (
+                      {v.activePolicies && v.activePolicies.length > 0 ? (
+                        <p className="tabular-figures mt-0.5 truncate text-[11px] text-[var(--text-secondary)]">
+                          {v.activePolicies
+                            .map((pol) => {
+                              const tag =
+                                pol.policyType === "SAOD"
+                                  ? "OD"
+                                  : pol.policyType === "TP_ONLY"
+                                    ? "TP"
+                                    : "Full";
+                              return `${tag}: ${pol.insurerName} (${formatIndianDate(pol.policyExpiryDate)})`;
+                            })
+                            .join(" · ")}
+                        </p>
+                      ) : v.latestPolicy ? (
                         <p className="tabular-figures mt-0.5 text-[11px] text-[var(--text-secondary)]">
                           Last expiry {formatIndianDate(v.latestPolicy.policyExpiryDate)}
                         </p>

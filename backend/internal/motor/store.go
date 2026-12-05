@@ -1337,6 +1337,130 @@ func (s *Store) CreatePolicy(ctx context.Context, input CreatePolicyInput, today
 	return p, nil
 }
 
+// CreateSplitPolicies atomically creates a concurrent Standalone OD (SAOD) policy from Company A
+// and Third-Party (TP_ONLY) policy from Company B on the same vehicle inside one transaction.
+func (s *Store) CreateSplitPolicies(
+	ctx context.Context,
+	odInput CreatePolicyInput,
+	tpInput CreatePolicyInput,
+	todayIST time.Time,
+) (Policy, Policy, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Policy{}, Policy{}, fmt.Errorf("begin create split policies tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	odInput.PolicyType = PolicyTypeSAOD
+	tpInput.PolicyType = PolicyTypeTPOnly
+	if odInput.ThirdPartyExpiryDate == nil {
+		tpExp := tpInput.PolicyExpiryDate
+		odInput.ThirdPartyExpiryDate = &tpExp
+	}
+
+	tpPolicy, err := insertPolicyRow(ctx, tx, tpInput, todayIST)
+	if err != nil {
+		return Policy{}, Policy{}, err
+	}
+	odPolicy, err := insertPolicyRow(ctx, tx, odInput, todayIST)
+	if err != nil {
+		return Policy{}, Policy{}, err
+	}
+
+	if odInput.RenewalStatus != RenewalStatusLost {
+		if err := markSupersededPoliciesRenewed(ctx, tx, odInput.VehicleID, odPolicy.ID, PolicyTypeSAOD, odInput.PolicyExpiryDate); err != nil {
+			return Policy{}, Policy{}, err
+		}
+	}
+	if tpInput.RenewalStatus != RenewalStatusLost {
+		if err := markSupersededPoliciesRenewed(ctx, tx, tpInput.VehicleID, tpPolicy.ID, PolicyTypeTPOnly, tpInput.PolicyExpiryDate); err != nil {
+			return Policy{}, Policy{}, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Policy{}, Policy{}, fmt.Errorf("commit create split policies tx: %w", err)
+	}
+	s.InvalidateSummaryCaches()
+	return odPolicy, tpPolicy, nil
+}
+
+// restoreComplementarySplitPolicies breaks cross-type (SAOD <-> TP_ONLY) renewal links and
+// restores any unexpired complementary split-cover policy that was mistakenly marked RENEWED
+// before the edited policy was corrected to SAOD or TP_ONLY.
+func restoreComplementarySplitPolicies(
+	ctx context.Context,
+	execer policyExecer,
+	vehicleID string,
+	policyID string,
+	policyType string,
+	todayIST time.Time,
+) error {
+	var compType string
+	switch policyType {
+	case PolicyTypeSAOD:
+		compType = PolicyTypeTPOnly
+	case PolicyTypeTPOnly:
+		compType = PolicyTypeSAOD
+	default:
+		return nil
+	}
+
+	// Break invalid cross-type previous_policy_id links in either direction.
+	if _, err := execer.Exec(
+		ctx,
+		`UPDATE policies
+		 SET previous_policy_id = NULL
+		 WHERE id = $1
+		   AND previous_policy_id IN (
+		       SELECT id FROM policies WHERE vehicle_id = $2 AND policy_type = $3
+		   )`,
+		policyID, vehicleID, compType,
+	); err != nil {
+		return fmt.Errorf("clear cross-type previous_policy_id: %w", err)
+	}
+
+	if _, err := execer.Exec(
+		ctx,
+		`UPDATE policies
+		 SET previous_policy_id = NULL
+		 WHERE vehicle_id = $1
+		   AND policy_type = $2
+		   AND previous_policy_id = $3`,
+		vehicleID, compType, policyID,
+	); err != nil {
+		return fmt.Errorf("clear reverse cross-type previous_policy_id: %w", err)
+	}
+
+	// Restore any unexpired complementary policy stuck in RENEWED with no genuinely superseding policy.
+	if _, err := execer.Exec(
+		ctx,
+		`UPDATE policies AS old_p
+		 SET renewal_status = 'ACTIVE'
+		 WHERE old_p.vehicle_id = $1
+		   AND old_p.id <> $2
+		   AND old_p.policy_type = $3
+		   AND old_p.renewal_status = 'RENEWED'
+		   AND old_p.policy_expiry_date >= $4::date
+		   AND NOT EXISTS (
+		       SELECT 1 FROM policies AS child_p
+		       WHERE child_p.previous_policy_id = old_p.id
+		   )
+		   AND NOT EXISTS (
+		       SELECT 1 FROM policies AS newer_p
+		       WHERE newer_p.vehicle_id = old_p.vehicle_id
+		         AND newer_p.id <> old_p.id
+		         AND newer_p.renewal_status <> 'LOST'
+		         AND newer_p.policy_expiry_date > old_p.policy_expiry_date
+		         AND (newer_p.policy_type = 'COMPREHENSIVE' OR newer_p.policy_type = old_p.policy_type)
+		   )`,
+		vehicleID, policyID, compType, todayIST,
+	); err != nil {
+		return fmt.Errorf("restore complementary split policies: %w", err)
+	}
+	return nil
+}
+
 type policyExecer interface {
 	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
 }
@@ -1467,16 +1591,20 @@ func (s *Store) UpdatePolicy(ctx context.Context, policyID string, input UpdateP
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var existing ExistingPolicyState
+	var existingVehicleID string
+	var existingStatus string
 	var existingAddons []string
 	err = tx.QueryRow(
 		ctx,
-		`SELECT policy_type, policy_start_date, policy_expiry_date, third_party_expiry_date,
+		`SELECT vehicle_id, renewal_status, policy_type, policy_start_date, policy_expiry_date, third_party_expiry_date,
 		        own_damage_premium_inr::float8, third_party_premium_inr::float8,
 		        net_premium_inr::float8, gst_amount_inr::float8, gross_premium_inr::float8,
 		        addons
 		 FROM policies WHERE id = $1 FOR UPDATE`,
 		policyID,
 	).Scan(
+		&existingVehicleID,
+		&existingStatus,
 		&existing.PolicyType,
 		&existing.PolicyStartDate,
 		&existing.PolicyExpiryDate,
@@ -1602,6 +1730,30 @@ func (s *Store) UpdatePolicy(ctx context.Context, policyID string, input UpdateP
 	if err != nil {
 		return Policy{}, mapPGError(err)
 	}
+
+	effectiveStatus := existingStatus
+	if input.RenewalStatus != nil && strings.TrimSpace(*input.RenewalStatus) != "" {
+		effectiveStatus = strings.ToUpper(strings.TrimSpace(*input.RenewalStatus))
+	}
+	effectiveExpiry := existing.PolicyExpiryDate
+	if input.PolicyExpiryDate != nil {
+		effectiveExpiry = *input.PolicyExpiryDate
+	}
+
+	// Self-heal split-cover status when a policy is corrected to SAOD or TP_ONLY
+	// (e.g. mistakenly entered as COMPREHENSIVE, which superseded its sibling half).
+	if finalPolicyType != existing.PolicyType {
+		if finalPolicyType == PolicyTypeSAOD || finalPolicyType == PolicyTypeTPOnly {
+			if err := restoreComplementarySplitPolicies(ctx, tx, existingVehicleID, policyID, finalPolicyType, todayIST); err != nil {
+				return Policy{}, err
+			}
+		} else if finalPolicyType == PolicyTypeComprehensive && effectiveStatus != RenewalStatusLost && effectiveStatus != RenewalStatusRenewed {
+			if err := markSupersededPoliciesRenewed(ctx, tx, existingVehicleID, policyID, finalPolicyType, effectiveExpiry); err != nil {
+				return Policy{}, err
+			}
+		}
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return Policy{}, fmt.Errorf("commit update policy tx: %w", err)
 	}
@@ -1731,8 +1883,26 @@ func (s *Store) RenewPolicy(ctx context.Context, oldPolicyID string, input Renew
 	}
 
 	tpExpiry := input.ThirdPartyExpiryDate
-	if tpExpiry == nil && policyType == PolicyTypeSAOD && oldTPExpiry != nil && !oldTPExpiry.Before(startDate) {
-		tpExpiry = oldTPExpiry
+	if tpExpiry == nil && policyType == PolicyTypeSAOD {
+		if oldTPExpiry != nil && !oldTPExpiry.Before(startDate) {
+			tpExpiry = oldTPExpiry
+		} else {
+			var activeTPExpiry time.Time
+			if err := tx.QueryRow(
+				ctx,
+				`SELECT policy_expiry_date
+				 FROM policies
+				 WHERE vehicle_id = $1
+				   AND policy_type = 'TP_ONLY'
+				   AND renewal_status NOT IN ('RENEWED', 'LOST')
+				   AND policy_expiry_date >= $2::date
+				 ORDER BY policy_expiry_date DESC
+				 LIMIT 1`,
+				oldVehicleID, startDate,
+			).Scan(&activeTPExpiry); err == nil {
+				tpExpiry = &activeTPExpiry
+			}
+		}
 	}
 
 	idv := oldIDV

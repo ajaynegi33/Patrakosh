@@ -389,15 +389,15 @@ func (s *Store) CommitCSVImport(
 			result.VehiclesCreated++
 		}
 
-		// 3. Skip duplicate policy if same vehicle + expiry + insurer already imported.
+		// 3. Skip duplicate policy if same vehicle + expiry + insurer + policy_type already imported.
 		var policyExists bool
 		if err := tx.QueryRow(
 			ctx,
 			`SELECT EXISTS(
 				SELECT 1 FROM policies
-				WHERE vehicle_id = $1 AND policy_expiry_date = $2 AND LOWER(insurer_name) = LOWER($3)
+				WHERE vehicle_id = $1 AND policy_expiry_date = $2 AND LOWER(insurer_name) = LOWER($3) AND policy_type = $4
 			)`,
-			vehicleID, row.expiryDateParsed, row.InsurerName,
+			vehicleID, row.expiryDateParsed, row.InsurerName, row.PolicyType,
 		).Scan(&policyExists); err != nil {
 			_ = tx.Rollback(ctx)
 			result.RowErrors = append(result.RowErrors, CSVRowError{RowNumber: row.RowNumber, Message: "policy dedup check failed"})

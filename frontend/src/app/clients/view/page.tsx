@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
-  Copy,
   FileClock,
   MessageCircle,
   Pencil,
@@ -16,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
+import { CopyChipButton } from "@/components/CopyChipButton";
 import { CrayonIllustration } from "@/components/CrayonIllustration";
 import { DocumentVaultPanel } from "@/components/DocumentVaultPanel";
 import { ComboboxInput, SelectField } from "@/components/Dropdown";
@@ -148,17 +148,6 @@ function getPolicyStatusBadge(pol: PolicyRecord): { label: string; className: st
 }
 
 const MAX_MFG_YEAR = new Date().getFullYear() + 1;
-
-function copyVehicleField(label: string, value: string) {
-  if (typeof navigator === "undefined" || !navigator.clipboard) {
-    toast.info(`${label}: ${value}`);
-    return;
-  }
-  void navigator.clipboard.writeText(value).then(
-    () => toast.success(`Copied ${label}: ${value}`),
-    () => toast.error(`Could not copy ${label}`),
-  );
-}
 
 function blurOnWheel(event: React.WheelEvent<HTMLInputElement>) {
   event.currentTarget.blur();
@@ -476,16 +465,36 @@ function ClientDetailViewContent() {
               ) : (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {visibleVehicles.map((vehicle) => {
+                    const activeList = vehicle.activePolicies ?? [];
                     const cardPolicies =
-                      vehicle.activePolicies && vehicle.activePolicies.length > 0
-                        ? vehicle.activePolicies
+                      activeList.length > 0
+                        ? activeList
                         : vehicle.latestPolicy
                           ? [vehicle.latestPolicy]
                           : [];
+                    const hasComprehensiveActive = activeList.some(
+                      (p) => p.policyType === "COMPREHENSIVE",
+                    );
+                    const activeSaod = activeList.find((p) => p.policyType === "SAOD") ?? null;
+                    const activeTp = activeList.find((p) => p.policyType === "TP_ONLY") ?? null;
+                    const isSplitOrPartial =
+                      !hasComprehensiveActive && (Boolean(activeSaod) || Boolean(activeTp));
                     const distinctInsurers = new Set(
-                      cardPolicies.map((p) => p.insurerName.trim().toLowerCase()).filter(Boolean),
+                      activeList.map((p) => p.insurerName.trim().toLowerCase()).filter(Boolean),
                     ).size;
-                    const isSplitCover = cardPolicies.length > 1;
+                    const primaryAddHref =
+                      activeSaod && !activeTp
+                        ? `/policies/new?clientId=${encodeURIComponent(client.id)}&vehicleId=${encodeURIComponent(vehicle.id)}&policyType=TP_ONLY`
+                        : activeTp && !activeSaod
+                          ? `/policies/new?clientId=${encodeURIComponent(client.id)}&vehicleId=${encodeURIComponent(vehicle.id)}&policyType=SAOD`
+                          : `/policies/new?clientId=${encodeURIComponent(client.id)}&vehicleId=${encodeURIComponent(vehicle.id)}`;
+                    const primaryAddLabel =
+                      activeSaod && !activeTp
+                        ? "Add Third-Party"
+                        : activeTp && !activeSaod
+                          ? "Add Own Damage"
+                          : "Add Policy";
+
                     return (
                 <article
                   key={vehicle.id}
@@ -530,54 +539,148 @@ function ClientDetailViewContent() {
                     {vehicle.engineNumber || vehicle.chassisNumber ? (
                       <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                         {vehicle.engineNumber ? (
-                          <button
-                            type="button"
-                            onClick={() => copyVehicleField("Engine No.", vehicle.engineNumber)}
-                            title="Click to copy Engine Number"
-                            className="pressable copy-chip-hover inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-white px-2 py-1 text-[11px] text-slate-700"
-                          >
-                            <span className="shrink-0 font-medium text-slate-500">Engine</span>
-                            <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
-                              {vehicle.engineNumber}
-                            </span>
-                            <Copy className="h-3 w-3 shrink-0 opacity-60" />
-                          </button>
+                          <CopyChipButton
+                            label="Engine"
+                            copyLabel="Engine No."
+                            value={vehicle.engineNumber}
+                          />
                         ) : null}
                         {vehicle.chassisNumber ? (
-                          <button
-                            type="button"
-                            onClick={() => copyVehicleField("Chassis No.", vehicle.chassisNumber)}
-                            title="Click to copy Chassis Number"
-                            className="pressable copy-chip-hover inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-white px-2 py-1 text-[11px] text-slate-700"
-                          >
-                            <span className="shrink-0 font-medium text-slate-500">Chassis</span>
-                            <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
-                              {vehicle.chassisNumber}
-                            </span>
-                            <Copy className="h-3 w-3 shrink-0 opacity-60" />
-                          </button>
+                          <CopyChipButton
+                            label="Chassis"
+                            copyLabel="Chassis No."
+                            value={vehicle.chassisNumber}
+                          />
                         ) : null}
                       </div>
                     ) : null}
 
-                    {cardPolicies.length > 0 ? (
+                    {isSplitOrPartial ? (
                       <div className="mt-2.5 space-y-1.5">
-                        {isSplitCover ? (
+                        {activeSaod && activeTp ? (
                           <div className="flex items-center justify-between gap-2 px-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#047857]">
                             <span>
                               Split Cover ·{" "}
                               {distinctInsurers > 1
-                                ? `${distinctInsurers} Insurers`
-                                : `${cardPolicies.length} Active Policies`}
+                                ? `${distinctInsurers} Companies`
+                                : "2 Active Policies"}
                             </span>
                             <span className="tabular-figures text-[var(--text-secondary)]">
                               Total{" "}
                               {formatINR(
-                                cardPolicies.reduce((sum, p) => sum + p.grossPremiumInr, 0),
+                                activeList.reduce((sum, p) => sum + p.grossPremiumInr, 0),
                               )}
                             </span>
                           </div>
                         ) : null}
+
+                        {/* Track 1: Own Damage (OD) */}
+                        {activeSaod ? (
+                          (() => {
+                            const odBadge = getPolicyStatusBadge(activeSaod);
+                            return (
+                              <div className="rounded-lg border border-sky-200/80 bg-white p-2.5 text-xs">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                                    <span className="shrink-0 rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">
+                                      OD
+                                    </span>
+                                    <span
+                                      title={activeSaod.insurerName}
+                                      className="min-w-0 truncate font-semibold text-[var(--text-primary)]"
+                                    >
+                                      {activeSaod.insurerName}
+                                    </span>
+                                    <span
+                                      className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold ${odBadge.className}`}
+                                    >
+                                      {odBadge.label}
+                                    </span>
+                                  </div>
+                                  <span className="tabular-figures shrink-0 whitespace-nowrap font-bold text-[var(--text-primary)]">
+                                    {formatINR(activeSaod.grossPremiumInr)}
+                                  </span>
+                                </div>
+                                <p className="tabular-figures mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                                  Own Damage · Expires {formatIndianDate(activeSaod.policyExpiryDate)} · NCB{" "}
+                                  {activeSaod.noClaimBonusPercent}%
+                                </p>
+                              </div>
+                            );
+                          })()
+                        ) : (
+                          <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-slate-300 bg-white/70 px-2.5 py-2 text-xs">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">
+                                OD
+                              </span>
+                              <span className="truncate text-[11px] text-[var(--text-secondary)]">
+                                Own Damage not added (TP only)
+                              </span>
+                            </div>
+                            <Link
+                              href={`/policies/new?clientId=${encodeURIComponent(client.id)}&vehicleId=${encodeURIComponent(vehicle.id)}&policyType=SAOD`}
+                              className="shrink-0 text-[11px] font-semibold text-[var(--brand-interactive)] hover:underline"
+                            >
+                              + Add OD
+                            </Link>
+                          </div>
+                        )}
+
+                        {/* Track 2: Third-Party (TP) */}
+                        {activeTp ? (
+                          (() => {
+                            const tpBadge = getPolicyStatusBadge(activeTp);
+                            return (
+                              <div className="rounded-lg border border-amber-200/80 bg-white p-2.5 text-xs">
+                                <div className="flex items-center justify-between gap-2">
+                                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                                    <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                                      TP
+                                    </span>
+                                    <span
+                                      title={activeTp.insurerName}
+                                      className="min-w-0 truncate font-semibold text-[var(--text-primary)]"
+                                    >
+                                      {activeTp.insurerName}
+                                    </span>
+                                    <span
+                                      className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold ${tpBadge.className}`}
+                                    >
+                                      {tpBadge.label}
+                                    </span>
+                                  </div>
+                                  <span className="tabular-figures shrink-0 whitespace-nowrap font-bold text-[var(--text-primary)]">
+                                    {formatINR(activeTp.grossPremiumInr)}
+                                  </span>
+                                </div>
+                                <p className="tabular-figures mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                                  Third-Party · Expires {formatIndianDate(activeTp.policyExpiryDate)}
+                                </p>
+                              </div>
+                            );
+                          })()
+                        ) : (
+                          <div className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-amber-300 bg-amber-50/70 px-2.5 py-2 text-xs">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span className="shrink-0 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                                TP
+                              </span>
+                              <span className="truncate text-[11px] font-medium text-amber-900">
+                                Third-Party missing · Required by law
+                              </span>
+                            </div>
+                            <Link
+                              href={`/policies/new?clientId=${encodeURIComponent(client.id)}&vehicleId=${encodeURIComponent(vehicle.id)}&policyType=TP_ONLY`}
+                              className="shrink-0 text-[11px] font-semibold text-amber-900 underline"
+                            >
+                              + Add TP
+                            </Link>
+                          </div>
+                        )}
+                      </div>
+                    ) : cardPolicies.length > 0 ? (
+                      <div className="mt-2.5 space-y-1.5">
                         {cardPolicies.map((pol) => {
                           const polBadge = getPolicyStatusBadge(pol);
                           return (
@@ -621,11 +724,11 @@ function ClientDetailViewContent() {
 
                   <div className="mt-3 flex flex-wrap items-center gap-1.5">
                     <Link
-                      href={`/policies/new?clientId=${encodeURIComponent(client.id)}&vehicleId=${encodeURIComponent(vehicle.id)}`}
+                      href={primaryAddHref}
                       className="pressable btn-primary-hover inline-flex min-h-10 min-w-[110px] flex-1 items-center justify-center gap-1 whitespace-nowrap rounded-xl bg-[var(--brand-primary)] px-3 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
                     >
                       <Plus className="h-3.5 w-3.5 shrink-0" strokeWidth={2.2} />
-                      Add Policy
+                      {primaryAddLabel}
                     </Link>
                     <button
                       type="button"
@@ -1974,6 +2077,7 @@ function VehiclePoliciesDialog({
   const [policies, setPolicies] = useState<PolicyRecord[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [editingPolicy, setEditingPolicy] = useState<PolicyRecord | null>(null);
+  const [restoringPolicyId, setRestoringPolicyId] = useState<string | null>(null);
   const [policyPendingDelete, setPolicyPendingDelete] = useState<PolicyRecord | null>(null);
   const [isDeletingPolicy, setIsDeletingPolicy] = useState(false);
 
@@ -2005,6 +2109,133 @@ function VehiclePoliciesDialog({
   }, [loadPolicies, vehicleId]);
 
   if (!vehicle) return null;
+
+  const handleRestoreActive = async (pol: PolicyRecord) => {
+    if (restoringPolicyId) return;
+    setRestoringPolicyId(pol.id);
+    try {
+      await updatePolicy(pol.id, { renewalStatus: "ACTIVE" });
+      toast.success(`Restored ${pol.insurerName} (${formatPolicyTypeLabel(pol.policyType)}) to Active`);
+      await loadPolicies(vehicle.id, { silent: true });
+      onChanged();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to restore policy");
+    } finally {
+      setRestoringPolicyId(null);
+    }
+  };
+
+  const openPolicies = policies.filter(
+    (p) => p.renewalStatus !== "RENEWED" && p.renewalStatus !== "LOST",
+  );
+  const historyPolicies = policies.filter(
+    (p) => p.renewalStatus === "RENEWED" || p.renewalStatus === "LOST",
+  );
+
+  const renderPolicyRow = (pol: PolicyRecord, isArchived: boolean) => {
+    const badge = getPolicyStatusBadge(pol);
+    const canRestore = pol.renewalStatus === "RENEWED" && pol.daysRemaining >= 0;
+    const typePillClass =
+      pol.policyType === "SAOD"
+        ? "bg-sky-100 text-sky-800"
+        : pol.policyType === "TP_ONLY"
+          ? "bg-amber-100 text-amber-900"
+          : "bg-slate-100 text-slate-700";
+
+    return (
+      <li
+        key={pol.id}
+        className={`rounded-xl border border-[var(--border-subtle)] p-3 text-xs ${
+          isArchived ? "bg-[var(--surface-canvas)]/70" : "bg-white"
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="break-words font-bold text-[var(--text-primary)]">
+                {pol.insurerName}
+              </span>
+              <span
+                className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold ${typePillClass}`}
+              >
+                {formatPolicyTypeLabel(pol.policyType)}
+              </span>
+              <span
+                className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold ${badge.className}`}
+              >
+                {badge.label}
+              </span>
+            </div>
+            <p className="tabular-figures mt-1 text-[11px] text-[var(--text-secondary)]">
+              {formatIndianDate(pol.policyStartDate)} → {formatIndianDate(pol.policyExpiryDate)}
+              {pol.policyType !== "TP_ONLY" ? ` · NCB ${pol.noClaimBonusPercent}%` : ""}
+              {pol.insuredDeclaredValueInr > 0
+                ? ` · IDV ${formatINR(pol.insuredDeclaredValueInr)}`
+                : ""}
+            </p>
+            {pol.policyNumber ? (
+              <p className="mt-0.5 font-mono text-[11px] text-slate-500 [overflow-wrap:anywhere]">
+                Policy No: {pol.policyNumber}
+              </p>
+            ) : null}
+            {pol.addons && pol.addons.length > 0 ? (
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {pol.addons.map((tag) => (
+                  <span
+                    key={tag}
+                    className="max-w-[200px] truncate rounded-md border border-emerald-200/80 bg-[#ecfdf5] px-1.5 py-0.5 text-[10px] font-semibold text-[#047857]"
+                    title={tag}
+                  >
+                    {tag}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            <span className="tabular-figures mr-1 whitespace-nowrap text-sm font-bold text-[var(--text-primary)]">
+              {formatINR(pol.grossPremiumInr)}
+            </span>
+            {canRestore ? (
+              <button
+                type="button"
+                disabled={restoringPolicyId === pol.id}
+                onClick={() => void handleRestoreActive(pol)}
+                className="pressable inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-emerald-200 bg-[#ecfdf5] px-2.5 text-xs font-semibold text-[#047857] hover:bg-emerald-100 disabled:opacity-60"
+              >
+                {restoringPolicyId === pol.id ? (
+                  <PremiumSpinner className="h-3.5 w-3.5" />
+                ) : (
+                  <RotateCcw className="h-3.5 w-3.5" />
+                )}
+                Make Active
+              </button>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setEditingPolicy(pol)}
+              aria-label={`Edit policy ${pol.policyNumber || pol.insurerName}`}
+              className="pressable btn-secondary-hover inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-slate-700"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Edit
+            </button>
+            {isOwner ? (
+              <button
+                type="button"
+                onClick={() => setPolicyPendingDelete(pol)}
+                aria-label={`Delete policy ${pol.policyNumber || pol.insurerName}`}
+                className="pressable btn-danger-hover flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-[#fef2f2] text-[#dc2626]"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+            ) : null}
+          </div>
+        </div>
+      </li>
+    );
+  };
 
   const handleConfirmDeletePolicy = async () => {
     if (!policyPendingDelete || isDeletingPolicy) return;
@@ -2064,85 +2295,29 @@ function VehiclePoliciesDialog({
               </Link>
             </div>
           ) : (
-            <ul className="space-y-2.5">
-              {policies.map((pol) => {
-                const badge = getPolicyStatusBadge(pol);
-                return (
-                  <li
-                    key={pol.id}
-                    className="rounded-xl border border-[var(--border-subtle)] bg-white p-3 text-xs"
-                  >
-                    <div className="flex flex-wrap items-start justify-between gap-2">
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="break-words font-bold text-[var(--text-primary)]">
-                            {pol.insurerName}
-                          </span>
-                          <span className="shrink-0 whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
-                            {formatPolicyTypeLabel(pol.policyType)}
-                          </span>
-                          <span
-                            className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold ${badge.className}`}
-                          >
-                            {badge.label}
-                          </span>
-                        </div>
-                        <p className="tabular-figures mt-1 text-[11px] text-[var(--text-secondary)]">
-                          {formatIndianDate(pol.policyStartDate)} →{" "}
-                          {formatIndianDate(pol.policyExpiryDate)} · NCB {pol.noClaimBonusPercent}%
-                          {pol.insuredDeclaredValueInr > 0
-                            ? ` · IDV ${formatINR(pol.insuredDeclaredValueInr)}`
-                            : ""}
-                        </p>
-                        {pol.policyNumber ? (
-                          <p className="mt-0.5 font-mono text-[11px] text-slate-500 [overflow-wrap:anywhere]">
-                            Policy No: {pol.policyNumber}
-                          </p>
-                        ) : null}
-                        {pol.addons && pol.addons.length > 0 ? (
-                          <div className="mt-1.5 flex flex-wrap gap-1">
-                            {pol.addons.map((tag) => (
-                              <span
-                                key={tag}
-                                className="max-w-[200px] truncate rounded-md border border-emerald-200/80 bg-[#ecfdf5] px-1.5 py-0.5 text-[10px] font-semibold text-[#047857]"
-                                title={tag}
-                              >
-                                {tag}
-                              </span>
-                            ))}
-                          </div>
-                        ) : null}
-                      </div>
+            <div className="space-y-4">
+              {openPolicies.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-[#047857]">
+                    Active Coverage ({openPolicies.length})
+                  </p>
+                  <ul className="space-y-2.5">
+                    {openPolicies.map((pol) => renderPolicyRow(pol, false))}
+                  </ul>
+                </div>
+              ) : null}
 
-                      <div className="flex shrink-0 items-center gap-1.5">
-                        <span className="tabular-figures mr-1 whitespace-nowrap text-sm font-bold text-[var(--text-primary)]">
-                          {formatINR(pol.grossPremiumInr)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setEditingPolicy(pol)}
-                          aria-label={`Edit policy ${pol.policyNumber || pol.insurerName}`}
-                          className="pressable btn-secondary-hover inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-slate-700"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          Edit
-                        </button>
-                        {isOwner ? (
-                          <button
-                            type="button"
-                            onClick={() => setPolicyPendingDelete(pol)}
-                            aria-label={`Delete policy ${pol.policyNumber || pol.insurerName}`}
-                            className="pressable btn-danger-hover flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-[#fef2f2] text-[#dc2626]"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" />
-                          </button>
-                        ) : null}
-                      </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+              {historyPolicies.length > 0 ? (
+                <div className="space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                    Past / Renewed History ({historyPolicies.length})
+                  </p>
+                  <ul className="space-y-2.5">
+                    {historyPolicies.map((pol) => renderPolicyRow(pol, true))}
+                  </ul>
+                </div>
+              ) : null}
+            </div>
           )}
         </div>
       </ModalDialog>

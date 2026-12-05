@@ -281,6 +281,64 @@ a,
   }
 }
 
+/* Copy-to-tick micro-interaction: composite-only crossfade + subtle 2px blur + SVG line draw */
+.pk-copy-chip {
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 180ms var(--ease-out),
+    border-color 180ms var(--ease-out),
+    color 180ms var(--ease-out);
+}
+
+.pk-copy-chip[data-copied="true"] {
+  background-color: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #065f46;
+}
+
+.pk-copy-icon {
+  position: absolute;
+  inset: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition:
+    transform 180ms var(--ease-out),
+    opacity 180ms var(--ease-out),
+    filter 180ms var(--ease-out);
+}
+
+.pk-copy-icon[data-visible="true"] {
+  opacity: 1;
+  transform: scale(1);
+  filter: blur(0px);
+}
+
+.pk-copy-icon[data-visible="false"] {
+  opacity: 0;
+  transform: scale(0.65);
+  filter: blur(2px);
+  pointer-events: none;
+}
+
+@keyframes pk-check-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.pk-copy-check-path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+}
+
+.pk-copy-chip[data-copied="true"] .pk-copy-check-path {
+  animation: pk-check-draw 210ms var(--ease-out) 40ms forwards;
+}
+
 /* Reduced motion: drop transforms, preserve subtle opacity/color cues */
 @media (prefers-reduced-motion: reduce) {
   .pressable,
@@ -288,6 +346,18 @@ a,
   dialog.patrakosh-dialog {
     transition: opacity 150ms ease;
     transform: none !important;
+  }
+
+  .pk-copy-icon,
+  .pk-copy-icon[data-visible="false"] {
+    transform: none !important;
+    filter: none !important;
+    transition: opacity 150ms ease;
+  }
+
+  .pk-copy-chip[data-copied="true"] .pk-copy-check-path {
+    animation: none;
+    stroke-dashoffset: 0;
   }
 
   .pk-shimmer::after,

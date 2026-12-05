@@ -691,6 +691,21 @@ function SplitDeskRenewalsWorkspace() {
                         >
                           {urgency.label}
                         </span>
+                        <span
+                          className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                            item.policyType === "SAOD"
+                              ? "bg-sky-100 text-sky-800"
+                              : item.policyType === "TP_ONLY"
+                                ? "bg-amber-100 text-amber-900"
+                                : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {item.policyType === "SAOD"
+                            ? "OD Only"
+                            : item.policyType === "TP_ONLY"
+                              ? "TP Only"
+                              : "Comprehensive"}
+                        </span>
                         <span className="tabular-figures shrink-0 whitespace-nowrap text-[11px] font-medium text-slate-500">
                           {formatIndianDate(item.policyExpiryDate)}
                         </span>
@@ -718,6 +733,7 @@ function SplitDeskRenewalsWorkspace() {
                             makeAndModel: item.makeAndModel,
                             policyExpiryDate: item.policyExpiryDate,
                             insurerName: item.insurerName,
+                            policyType: item.policyType,
                           })}
                           target="_blank"
                           rel="noopener noreferrer"
@@ -900,6 +916,7 @@ function SplitDeskRenewalsWorkspace() {
                     makeAndModel: selectedItem.makeAndModel,
                     policyExpiryDate: selectedItem.policyExpiryDate,
                     insurerName: selectedItem.insurerName,
+                    policyType: selectedItem.policyType,
                     language: waLanguage,
                   })}
                 </p>
@@ -913,6 +930,7 @@ function SplitDeskRenewalsWorkspace() {
                     makeAndModel: selectedItem.makeAndModel,
                     policyExpiryDate: selectedItem.policyExpiryDate,
                     insurerName: selectedItem.insurerName,
+                    policyType: selectedItem.policyType,
                     language: waLanguage,
                   })}
                   target="_blank"
@@ -962,7 +980,11 @@ function SplitDeskRenewalsWorkspace() {
                 className="pressable btn-primary-hover mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
               >
                 <RefreshCw className="h-4 w-4" />
-                1-Click Renew ({formatINR(selectedItem.grossPremiumInr)})
+                {selectedItem.policyType === "SAOD"
+                  ? `Renew Own Damage (${formatINR(selectedItem.grossPremiumInr)})`
+                  : selectedItem.policyType === "TP_ONLY"
+                    ? `Renew Third-Party (${formatINR(selectedItem.grossPremiumInr)})`
+                    : `1-Click Renew (${formatINR(selectedItem.grossPremiumInr)})`}
               </button>
             </aside>
           ) : null}

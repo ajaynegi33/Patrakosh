@@ -206,6 +206,7 @@ export function QuickRenewDialog({
               makeAndModel: policy.makeAndModel,
               policyExpiryDate: policy.policyExpiryDate,
               insurerName: policy.insurerName,
+              policyType: policy.policyType,
               language: waLanguage,
             })}
           </p>
@@ -219,6 +220,7 @@ export function QuickRenewDialog({
               makeAndModel: policy.makeAndModel,
               policyExpiryDate: policy.policyExpiryDate,
               insurerName: policy.insurerName,
+              policyType: policy.policyType,
               language: waLanguage,
             })}
             target="_blank"
@@ -342,15 +344,17 @@ export function QuickRenewDialog({
             </div>
           </div>
 
-          <label className="flex min-h-10 cursor-pointer items-center gap-2 text-xs text-[var(--text-secondary)]">
-            <input
-              type="checkbox"
-              checked={claimTaken}
-              onChange={(e) => setClaimTaken(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300"
-            />
-            Claim was taken in previous year (resets NCB to 0%)
-          </label>
+          {!isTpOnly ? (
+            <label className="flex min-h-10 cursor-pointer items-center gap-2 text-xs text-[var(--text-secondary)]">
+              <input
+                type="checkbox"
+                checked={claimTaken}
+                onChange={(e) => setClaimTaken(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300"
+              />
+              Claim was taken in previous year (resets NCB to 0%)
+            </label>
+          ) : null}
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--surface-canvas)] px-3 py-2 text-xs">
             <span className="tabular-figures text-[var(--text-secondary)]">
@@ -388,13 +392,20 @@ export function QuickRenewDialog({
               <CheckCircle2 className="h-4 w-4" />
             )}
             {premiumCheck.valid
-              ? `Confirm 1-Click Renewal (${formatINR(computedGross, true)})`
+              ? isSaod
+                ? `Confirm Own Damage Renewal (${formatINR(computedGross, true)})`
+                : isTpOnly
+                  ? `Confirm Third-Party Renewal (${formatINR(computedGross, true)})`
+                  : `Confirm 1-Click Renewal (${formatINR(computedGross, true)})`
               : "Enter Renewal Premium to Confirm"}
           </button>
           <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
-            Auto-calculates next year (+1 yr − 1 day), carries SAOD TP expiry, and archives old
-            policy.
+            {isSaod
+              ? "Only renews this Own Damage policy — any separate Third-Party policy stays active."
+              : isTpOnly
+                ? "Only renews this Third-Party policy — any separate Own Damage policy stays active."
+                : "Auto-calculates next year (+1 yr − 1 day) and archives the old policy."}
           </p>
         </form>
       </div>
