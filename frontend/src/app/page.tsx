@@ -701,9 +701,9 @@ function SplitDeskRenewalsWorkspace() {
                           }`}
                         >
                           {item.policyType === "SAOD"
-                            ? "OD Only"
+                            ? "OD"
                             : item.policyType === "TP_ONLY"
-                              ? "TP Only"
+                              ? "TP"
                               : "Comprehensive"}
                         </span>
                         <span className="tabular-figures shrink-0 whitespace-nowrap text-[11px] font-medium text-slate-500">

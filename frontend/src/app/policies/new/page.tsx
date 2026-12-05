@@ -60,15 +60,15 @@ const COVERAGE_MODES: ReadonlyArray<{
   },
   {
     value: "SAOD",
-    label: "Own Damage Only",
-    shortLabel: "OD Only",
+    label: "Own Damage (OD)",
+    shortLabel: "OD",
     hint: "TP is separate",
   },
   {
     value: "TP_ONLY",
-    label: "Third-Party Only",
-    shortLabel: "TP Only",
-    hint: "Legal cover only",
+    label: "Third-Party (TP)",
+    shortLabel: "TP",
+    hint: "Legal liability",
   },
 ];
 
@@ -691,8 +691,8 @@ function NewPolicyFormContent() {
                   >
                     Switch to{" "}
                     {activeSplitConflict.policyType === "SAOD"
-                      ? "Add Third-Party Only"
-                      : "Add Own Damage Only"}
+                      ? "Add Third-Party (TP)"
+                      : "Add Own Damage (OD)"}
                   </button>
                 </div>
               ) : null}

@@ -615,7 +615,7 @@ function ClientDetailViewContent() {
                                 OD
                               </span>
                               <span className="truncate text-[11px] text-[var(--text-secondary)]">
-                                Own Damage not added (TP only)
+                                Own Damage not added
                               </span>
                             </div>
                             <Link
