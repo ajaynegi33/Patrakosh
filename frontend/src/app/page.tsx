@@ -404,7 +404,7 @@ function SplitDeskRenewalsWorkspace() {
                   <div
                     key={item.id}
                     role="listitem"
-                    className={`flex items-start justify-between gap-2.5 p-3.5 transition-colors ${
+                    className={`flex items-start justify-between gap-2.5 p-3.5 transition-colors first:rounded-t-[15px] last:rounded-b-[15px] ${
                       isSelected
                         ? "bg-[#ecfdf5]/75 ring-1 ring-inset ring-emerald-200"
                         : "hover-card bg-white"
