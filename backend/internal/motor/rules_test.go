@@ -132,6 +132,7 @@ func TestResolveUpdatedPolicyFinancialsAndDateValidation(t *testing.T) {
 	start, _ := ParseISODate("2026-01-01")
 	expiry, _ := ParseISODate("2026-12-31")
 	existing := ExistingPolicyState{
+		PolicyType:           PolicyTypeComprehensive,
 		PolicyStartDate:      start,
 		PolicyExpiryDate:     expiry,
 		OwnDamagePremiumINR:  0,
@@ -171,6 +172,7 @@ func TestResolveUpdatedPolicyFinancialsAndDateValidation(t *testing.T) {
 
 	// 3. Updating only GST against an existing policy recalculates Gross using existing Net.
 	existingWithTotals := ExistingPolicyState{
+		PolicyType:           PolicyTypeComprehensive,
 		PolicyStartDate:      start,
 		PolicyExpiryDate:     expiry,
 		OwnDamagePremiumINR:  2000,
@@ -351,5 +353,52 @@ func TestStoreSummaryCacheInvalidation(t *testing.T) {
 	defer st.cacheMu.RUnlock()
 	if st.dashboardMemo != nil || st.clientMemo != nil {
 		t.Fatalf("expected InvalidateSummaryCaches to clear both dashboard and client memos")
+	}
+}
+
+func TestValidatePolicyPremiumAndBackCalc(t *testing.T) {
+	// Zero premium must fail for all policy types.
+	for _, pt := range []string{PolicyTypeComprehensive, PolicyTypeSAOD, PolicyTypeTPOnly} {
+		if err := ValidatePolicyPremium(pt, 0, 0, 0, 0, 0, false); err == nil {
+			t.Fatalf("expected error for zero premium on %s", pt)
+		}
+	}
+
+	// Comprehensive requires both OD > 0 and TP > 0 in interactive mode.
+	if err := ValidatePolicyPremium(PolicyTypeComprehensive, 5000, 0, 5000, 900, 5900, false); err == nil {
+		t.Fatalf("expected error for Comprehensive with TP=0")
+	}
+	if err := ValidatePolicyPremium(PolicyTypeComprehensive, 0, 3416, 3416, 614.88, 4030.88, false); err == nil {
+		t.Fatalf("expected error for Comprehensive with OD=0")
+	}
+	if err := ValidatePolicyPremium(PolicyTypeComprehensive, 5000, 3416, 8416, 1514.88, 9930.88, false); err != nil {
+		t.Fatalf("unexpected error for valid Comprehensive: %v", err)
+	}
+
+	// SAOD requires OD > 0; TP_ONLY requires TP > 0.
+	if err := ValidatePolicyPremium(PolicyTypeSAOD, 4200, 0, 4200, 756, 4956, false); err != nil {
+		t.Fatalf("unexpected error for valid SAOD: %v", err)
+	}
+	if err := ValidatePolicyPremium(PolicyTypeTPOnly, 0, 3416, 3416, 614.88, 4030.88, false); err != nil {
+		t.Fatalf("unexpected error for valid TP_ONLY: %v", err)
+	}
+
+	// Gross-only CSV back-calculation ensures Net + GST == Gross.
+	grossOnly := 16480.0
+	net, gst, gross, err := ComputePremiumTotals(0, 0, nil, &grossOnly)
+	if err != nil {
+		t.Fatalf("unexpected error for gross-only back-calc: %v", err)
+	}
+	if roundPaise(net+gst) != gross || net <= 0 || gst <= 0 {
+		t.Fatalf("expected Net + GST == Gross (16480), got net=%.2f gst=%.2f gross=%.2f", net, gst, gross)
+	}
+	if err := ValidatePolicyPremium(PolicyTypeComprehensive, 0, 0, net, gst, gross, true); err != nil {
+		t.Fatalf("expected gross-only CSV row to pass allowGrossOnly=true: %v", err)
+	}
+
+	// GST override larger than Net should be rejected (catches Gross typed into GST box).
+	badGST := 9000.0
+	if _, _, _, err := ComputePremiumTotals(2000, 3000, &badGST, nil); err == nil {
+		t.Fatalf("expected error when GST override exceeds Net premium")
 	}
 }

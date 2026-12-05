@@ -62,6 +62,10 @@ import {
   type VehicleSubtype,
   type VehicleWithLatestPolicy,
 } from "@/lib/patrakoshApi";
+import {
+  calculatePolicyPremium,
+  validatePolicyPremiumForm,
+} from "@/lib/policyPremium";
 import { useFormAriaSync } from "@/lib/useFormAriaSync";
 
 const VEHICLE_CATEGORY_OPTIONS = [
@@ -1490,15 +1494,25 @@ function EditPolicyForm({
 
   const isTpOnly = policyType === "TP_ONLY";
   const isSaod = policyType === "SAOD";
+  const isGcvVehicle = vehicle.vehicleCategory === "GCV";
 
-  const odNum = isTpOnly ? 0 : Math.max(0, Number.parseFloat(odPremium) || 0);
-  const tpNum = isSaod ? 0 : Math.max(0, Number.parseFloat(tpPremium) || 0);
-  const netNum = Math.round((odNum + tpNum) * 100) / 100;
-  const autoGstNum = Math.round(netNum * 0.18 * 100) / 100;
-  const gstNum = isCustomGst
-    ? Math.max(0, Number.parseFloat(customGstInput) || 0)
-    : autoGstNum;
-  const grossNum = Math.round((netNum + gstNum) * 100) / 100;
+  const premiumCalc = calculatePolicyPremium({
+    policyType,
+    odInput: odPremium,
+    tpInput: tpPremium,
+    gstOverrideInput: isCustomGst ? customGstInput : "",
+  });
+  const premiumCheck = validatePolicyPremiumForm(policyType, premiumCalc);
+  const {
+    od: odNum,
+    tp: tpNum,
+    net: netNum,
+    autoGst18: autoGstNum,
+    gst: gstNum,
+    gross: grossNum,
+    effectiveGstPercent,
+    gcvRecommendedGst,
+  } = premiumCalc;
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1515,6 +1529,10 @@ function EditPolicyForm({
     }
     if (isSaod && tpExpiryDate && tpExpiryDate < startDate) {
       toast.error("Third-Party expiry date cannot be earlier than start date.");
+      return;
+    }
+    if (!premiumCheck.valid) {
+      toast.error(premiumCheck.error ?? "Enter valid premium details before saving.");
       return;
     }
 
@@ -1614,7 +1632,13 @@ function EditPolicyForm({
             id="ep-type"
             ariaLabel="Policy Type"
             value={policyType}
-            onChange={(val) => setPolicyType(val as PolicyType)}
+            onChange={(val) => {
+              setPolicyType(val as PolicyType);
+              if (isCustomGst) {
+                setIsCustomGst(false);
+                setCustomGstInput("");
+              }
+            }}
             options={POLICY_TYPE_OPTIONS}
             className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
           />
@@ -1728,18 +1752,19 @@ function EditPolicyForm({
         {!isTpOnly ? (
           <div className="min-w-0">
             <label htmlFor="ep-od" className="block text-xs font-semibold text-slate-700">
-              OD Premium (₹)
+              OD Premium (₹) <span className="text-red-600" aria-hidden="true">*</span>
             </label>
             <input
               id="ep-od"
               type="number"
               inputMode="decimal"
-              min="0"
+              required
+              min="0.01"
               step="0.01"
               onWheel={blurOnWheel}
               value={odPremium}
               onChange={(e) => setOdPremium(e.target.value)}
-              placeholder="0"
+              placeholder="e.g. 4500"
               className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
             />
           </div>
@@ -1748,18 +1773,19 @@ function EditPolicyForm({
         {!isSaod ? (
           <div className="min-w-0">
             <label htmlFor="ep-tp" className="block text-xs font-semibold text-slate-700">
-              TP Premium (₹)
+              TP Premium (₹) <span className="text-red-600" aria-hidden="true">*</span>
             </label>
             <input
               id="ep-tp"
               type="number"
               inputMode="decimal"
-              min="0"
+              required
+              min="0.01"
               step="0.01"
               onWheel={blurOnWheel}
               value={tpPremium}
               onChange={(e) => setTpPremium(e.target.value)}
-              placeholder="0"
+              placeholder="e.g. 3416"
               className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
             />
           </div>
@@ -1768,20 +1794,34 @@ function EditPolicyForm({
         <div className="min-w-0">
           <div className="flex items-center justify-between gap-1">
             <label htmlFor="ep-gst" className="block text-xs font-semibold text-slate-700">
-              {isCustomGst ? "GST (Custom ₹)" : "GST (Auto 18%)"}
+              {isCustomGst ? `GST (${effectiveGstPercent}%)` : "GST (Auto 18%)"}
             </label>
-            {isCustomGst ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setIsCustomGst(false);
-                  setCustomGstInput("");
-                }}
-                className="text-[11px] font-semibold text-[var(--brand-interactive)] underline"
-              >
-                Reset 18%
-              </button>
-            ) : null}
+            <div className="flex items-center gap-1.5">
+              {!isSaod && isGcvVehicle && tpNum > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCustomGst(true);
+                    setCustomGstInput(String(gcvRecommendedGst));
+                  }}
+                  className="text-[11px] font-semibold text-[var(--brand-interactive)] underline"
+                >
+                  12% GCV TP
+                </button>
+              ) : null}
+              {isCustomGst ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCustomGst(false);
+                    setCustomGstInput("");
+                  }}
+                  className="text-[11px] font-semibold text-[var(--brand-interactive)] underline"
+                >
+                  Reset 18%
+                </button>
+              ) : null}
+            </div>
           </div>
           <input
             id="ep-gst"
@@ -1810,13 +1850,28 @@ function EditPolicyForm({
       {/* Live Net + GST = Gross Payable Preview */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200/80 bg-white px-3 py-2 text-xs">
         <span className="tabular-figures text-[var(--text-secondary)]">
-          Net {formatINR(netNum, true)} + {isCustomGst ? "Custom GST" : "18% GST"}{" "}
+          Net {formatINR(netNum, true)} +{" "}
+          {isCustomGst ? `Custom GST (${effectiveGstPercent}%)` : "18% GST"}{" "}
           {formatINR(gstNum, true)}
         </span>
-        <span className="tabular-figures font-bold text-[var(--text-primary)]">
+        <span
+          className={`tabular-figures font-bold ${
+            grossNum > 0 ? "text-[var(--text-primary)]" : "text-amber-700"
+          }`}
+        >
           Gross {formatINR(grossNum, true)}
         </span>
       </div>
+
+      {!premiumCheck.valid ? (
+        <p role="alert" className="text-xs font-medium text-[#dc2626]">
+          {premiumCheck.error}
+        </p>
+      ) : premiumCheck.warning ? (
+        <p role="status" className="text-xs font-medium text-amber-800">
+          {premiumCheck.warning}
+        </p>
+      ) : null}
 
       <div className="rounded-lg border border-slate-200/80 bg-white p-2.5">
         <PolicyAddonPicker
@@ -1849,11 +1904,13 @@ function EditPolicyForm({
 
       <button
         type="submit"
-        disabled={isSaving}
+        disabled={isSaving || !premiumCheck.valid}
         className="pressable btn-primary-hover inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white disabled:opacity-60"
       >
         {isSaving ? <PremiumSpinner className="h-4 w-4" /> : null}
-        Save Policy Corrections ({formatINR(grossNum, true)})
+        {premiumCheck.valid
+          ? `Save Policy Corrections (${formatINR(grossNum, true)})`
+          : "Enter Premium Details to Save"}
       </button>
     </form>
   );

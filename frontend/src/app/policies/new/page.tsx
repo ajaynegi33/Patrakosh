@@ -15,6 +15,10 @@ import {
   INDIAN_MOTOR_INSURERS,
 } from "@/lib/indianFormat";
 import {
+  calculatePolicyPremium,
+  validatePolicyPremiumForm,
+} from "@/lib/policyPremium";
+import {
   createPolicy,
   getClientDetail,
   listPolicyAddonSuggestions,
@@ -81,6 +85,9 @@ function NewPolicyFormContent() {
   const formRef = useRef<HTMLFormElement>(null);
   const clientSectionRef = useRef<HTMLElement>(null);
   const insurerInputRef = useRef<HTMLInputElement>(null);
+  const odInputRef = useRef<HTMLInputElement>(null);
+  const tpInputRef = useRef<HTMLInputElement>(null);
+  const gstInputRef = useRef<HTMLInputElement>(null);
   useFormAriaSync(formRef);
 
   const [selectedClientId, setSelectedClientId] = useState(preselectedClientId);
@@ -176,15 +183,24 @@ function NewPolicyFormContent() {
   const isSaod = policyType === "SAOD";
 
   const idvNum = isTpOnly ? 0 : Math.max(0, Number.parseFloat(idvInput) || 0);
-  const odNum = isTpOnly ? 0 : Math.max(0, Number.parseFloat(odPremium) || 0);
-  const tpNum = isSaod ? 0 : Math.max(0, Number.parseFloat(tpPremium) || 0);
-  const netNum = Math.round((odNum + tpNum) * 100) / 100;
-  const isCustomGst = gstOverride.trim() !== "";
-  const autoGst18 = Math.round(netNum * 0.18 * 100) / 100;
-  const gstNum = isCustomGst
-    ? Math.max(0, Number.parseFloat(gstOverride) || 0)
-    : autoGst18;
-  const grossNum = Math.round((netNum + gstNum) * 100) / 100;
+  const premiumCalc = calculatePolicyPremium({
+    policyType,
+    odInput: odPremium,
+    tpInput: tpPremium,
+    gstOverrideInput: gstOverride,
+  });
+  const premiumCheck = validatePolicyPremiumForm(policyType, premiumCalc);
+  const {
+    od: odNum,
+    tp: tpNum,
+    net: netNum,
+    autoGst18,
+    gst: gstNum,
+    gross: grossNum,
+    isCustomGst,
+    effectiveGstPercent,
+    gcvRecommendedGst,
+  } = premiumCalc;
 
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) ?? null;
   const prevPolicy = selectedVehicle?.latestPolicy ?? null;
@@ -192,8 +208,14 @@ function NewPolicyFormContent() {
   const isTwoWheeler = selectedVehicle?.vehicleCategory === "2W";
 
   const applyGcvGst12 = () => {
-    const gcvGst = Math.round((odNum * 0.18 + tpNum * 0.12) * 100) / 100;
-    setGstOverride(String(gcvGst));
+    setGstOverride(String(gcvRecommendedGst));
+  };
+
+  const handlePolicyTypeChange = (nextType: PolicyType) => {
+    setPolicyType(nextType);
+    if (gstOverride.trim() !== "") {
+      setGstOverride("");
+    }
   };
 
   const applyPreviousPolicyDefaults = () => {
@@ -225,6 +247,19 @@ function NewPolicyFormContent() {
       toast.error("Enter the insurance company name.");
       insurerInputRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
       insurerInputRef.current?.focus();
+      return;
+    }
+
+    if (!premiumCheck.valid) {
+      toast.error(premiumCheck.error ?? "Enter valid premium details before saving.");
+      const targetRef =
+        premiumCheck.missingField === "tp"
+          ? tpInputRef
+          : premiumCheck.missingField === "gst"
+            ? gstInputRef
+            : odInputRef;
+      targetRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      targetRef.current?.focus();
       return;
     }
 
@@ -378,7 +413,7 @@ function NewPolicyFormContent() {
                       type="button"
                       role="radio"
                       aria-checked={active}
-                      onClick={() => setPolicyType(option.value)}
+                      onClick={() => handlePolicyTypeChange(option.value)}
                       className={`pressable min-h-11 rounded-lg px-1.5 py-1.5 text-center sm:px-2 ${
                         active
                           ? "bg-white text-[var(--text-primary)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
@@ -442,14 +477,14 @@ function NewPolicyFormContent() {
                   placeholder="2311204958120300"
                   className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono uppercase text-[var(--text-primary)] placeholder:font-sans placeholder:normal-case"
                 />
-                <span className="mt-1 block text-[11px] text-[var(--text-secondary)]">
+                {/* <span className="mt-1 block text-[11px] text-[var(--text-secondary)]">
                   Leave blank if the PDF hasn&apos;t arrived yet.
-                </span>
+                </span> */}
               </div>
             </div>
 
             {/* Quick 1-Tap Popular Insurer Chips */}
-            <div className="flex flex-wrap gap-1.5">
+            {/* <div className="flex flex-wrap gap-1.5">
               {TOP_INSURER_CHIPS.map((ins) => {
                 const selected = insurerName.trim().toLowerCase() === ins.toLowerCase();
                 return (
@@ -463,11 +498,11 @@ function NewPolicyFormContent() {
                         : "border-[var(--border-subtle)] bg-white text-[var(--text-secondary)] hover:border-zinc-300"
                     }`}
                   >
-                    {ins}
+                    {ins} t
                   </button>
                 );
               })}
-            </div>
+            </div> */}
 
             {/* Dates + Quick Term Presets */}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -747,7 +782,7 @@ function NewPolicyFormContent() {
                       htmlFor="pol-od"
                       className="text-xs font-semibold text-[var(--text-primary)]"
                     >
-                      Own damage (OD)
+                      Own damage (OD) <span className="text-red-600" aria-hidden="true">*</span>
                     </label>
                     {odNum > 0 ? (
                       <span className="tabular-figures text-[11px] font-medium text-zinc-500">
@@ -763,15 +798,17 @@ function NewPolicyFormContent() {
                       ₹
                     </span>
                     <input
+                      ref={odInputRef}
                       id="pol-od"
                       type="number"
                       inputMode="decimal"
-                      min="0"
+                      required
+                      min="0.01"
                       step="0.01"
                       value={odPremium}
                       onWheel={blurOnWheel}
                       onChange={(e) => setOdPremium(e.target.value)}
-                      placeholder="0"
+                      placeholder="e.g. 4500"
                       className="tabular-figures min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-7 pr-3 text-[var(--text-primary)]"
                     />
                   </div>
@@ -785,7 +822,7 @@ function NewPolicyFormContent() {
                       htmlFor="pol-tp"
                       className="text-xs font-semibold text-[var(--text-primary)]"
                     >
-                      Third-party (TP)
+                      Third-party (TP) <span className="text-red-600" aria-hidden="true">*</span>
                     </label>
                     {tpNum > 0 ? (
                       <span className="tabular-figures text-[11px] font-medium text-zinc-500">
@@ -801,15 +838,17 @@ function NewPolicyFormContent() {
                       ₹
                     </span>
                     <input
+                      ref={tpInputRef}
                       id="pol-tp"
                       type="number"
                       inputMode="decimal"
-                      min="0"
+                      required
+                      min="0.01"
                       step="0.01"
                       value={tpPremium}
                       onWheel={blurOnWheel}
                       onChange={(e) => setTpPremium(e.target.value)}
-                      placeholder="0"
+                      placeholder="e.g. 3416"
                       className="tabular-figures min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-7 pr-3 text-[var(--text-primary)]"
                     />
                   </div>
@@ -831,6 +870,7 @@ function NewPolicyFormContent() {
                     ₹
                   </span>
                   <input
+                    ref={gstInputRef}
                     id="pol-gst"
                     type="number"
                     inputMode="decimal"
@@ -845,6 +885,16 @@ function NewPolicyFormContent() {
                 </div>
               </div>
             </div>
+
+            {!premiumCheck.valid && (odPremium !== "" || tpPremium !== "" || gstOverride !== "") ? (
+              <p role="alert" className="text-xs font-medium text-[#dc2626]">
+                {premiumCheck.error}
+              </p>
+            ) : premiumCheck.warning ? (
+              <p role="status" className="text-xs font-medium text-amber-800">
+                {premiumCheck.warning}
+              </p>
+            ) : null}
 
             <div>
               <label
@@ -883,7 +933,17 @@ function NewPolicyFormContent() {
           netNum={netNum}
           gstNum={gstNum}
           isCustomGst={isCustomGst}
+          effectiveGstPercent={effectiveGstPercent}
           grossNum={grossNum}
+          premiumValid={premiumCheck.valid}
+          premiumMissingHint={
+            isSaod
+              ? "Enter OD premium"
+              : isTpOnly
+                ? "Enter TP premium"
+                : "Enter OD & TP premium"
+          }
+          premiumWarning={premiumCheck.warning}
           isSaving={isSaving}
         />
       </div>

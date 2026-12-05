@@ -23,6 +23,10 @@ import {
   type PolicyRecord,
   type RenewalQueueItem,
 } from "@/lib/patrakoshApi";
+import {
+  calculatePolicyPremium,
+  validatePolicyPremiumForm,
+} from "@/lib/policyPremium";
 
 interface QuickRenewDialogProps {
   policy: RenewalQueueItem | null;
@@ -50,20 +54,33 @@ export function QuickRenewDialog({
     if (!policy) return;
     setPolicyNumber("");
     setInsurerName(policy.insurerName);
-    setOwnDamagePremium(String(policy.ownDamagePremiumInr || 0));
-    setThirdPartyPremium(String(policy.thirdPartyPremiumInr || 0));
+    setOwnDamagePremium(policy.ownDamagePremiumInr > 0 ? String(policy.ownDamagePremiumInr) : "");
+    setThirdPartyPremium(policy.thirdPartyPremiumInr > 0 ? String(policy.thirdPartyPremiumInr) : "");
     setGstOverride("");
     setClaimTaken(false);
   }, [policy]);
 
-  const odNum = Number.parseFloat(ownDamagePremium) || 0;
-  const tpNum = Number.parseFloat(thirdPartyPremium) || 0;
-  const computedNet = Math.round((odNum + tpNum) * 100) / 100;
-  const hasGstOverride = gstOverride.trim() !== "";
-  const computedGST = hasGstOverride
-    ? Math.max(0, Number.parseFloat(gstOverride) || 0)
-    : Math.round(computedNet * 0.18 * 100) / 100;
-  const computedGross = Math.round((computedNet + computedGST) * 100) / 100;
+  const effectivePolicyType = policy?.policyType ?? "COMPREHENSIVE";
+  const isTpOnly = effectivePolicyType === "TP_ONLY";
+  const isSaod = effectivePolicyType === "SAOD";
+
+  const premiumCalc = calculatePolicyPremium({
+    policyType: effectivePolicyType,
+    odInput: ownDamagePremium,
+    tpInput: thirdPartyPremium,
+    gstOverrideInput: gstOverride,
+  });
+  const premiumCheck = validatePolicyPremiumForm(effectivePolicyType, premiumCalc);
+  const {
+    od: odNum,
+    tp: tpNum,
+    net: computedNet,
+    autoGst18,
+    gst: computedGST,
+    gross: computedGross,
+    isCustomGst: hasGstOverride,
+    effectiveGstPercent,
+  } = premiumCalc;
   const effectiveNextNcb = claimTaken ? 0 : (policy?.suggestedNextNcbPercent ?? 0);
 
   const handleWhatsAppClick = () => {
@@ -83,6 +100,11 @@ export function QuickRenewDialog({
   const handleSubmitRenew = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!policy || isSubmitting) return;
+
+    if (!premiumCheck.valid) {
+      toast.error(premiumCheck.error ?? "Enter valid renewal premium details.");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -254,43 +276,51 @@ export function QuickRenewDialog({
             </div>
           </div>
 
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-            <div>
-              <label
-                htmlFor="renew-od"
-                className="block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                OD Premium (₹)
-              </label>
-              <input
-                id="renew-od"
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="0.01"
-                value={ownDamagePremium}
-                onChange={(e) => setOwnDamagePremium(e.target.value)}
-                className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
-              />
-            </div>
-            <div>
-              <label
-                htmlFor="renew-tp"
-                className="block text-xs font-medium text-[var(--text-secondary)]"
-              >
-                TP Premium (₹)
-              </label>
-              <input
-                id="renew-tp"
-                type="number"
-                inputMode="decimal"
-                min="0"
-                step="0.01"
-                value={thirdPartyPremium}
-                onChange={(e) => setThirdPartyPremium(e.target.value)}
-                className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
-              />
-            </div>
+          <div className={`grid grid-cols-1 gap-2.5 ${!isTpOnly && !isSaod ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
+            {!isTpOnly ? (
+              <div>
+                <label
+                  htmlFor="renew-od"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  OD Premium (₹) <span className="text-red-600" aria-hidden="true">*</span>
+                </label>
+                <input
+                  id="renew-od"
+                  type="number"
+                  inputMode="decimal"
+                  required
+                  min="0.01"
+                  step="0.01"
+                  placeholder="e.g. 4500"
+                  value={ownDamagePremium}
+                  onChange={(e) => setOwnDamagePremium(e.target.value)}
+                  className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+                />
+              </div>
+            ) : null}
+            {!isSaod ? (
+              <div>
+                <label
+                  htmlFor="renew-tp"
+                  className="block text-xs font-medium text-[var(--text-secondary)]"
+                >
+                  TP Premium (₹) <span className="text-red-600" aria-hidden="true">*</span>
+                </label>
+                <input
+                  id="renew-tp"
+                  type="number"
+                  inputMode="decimal"
+                  required
+                  min="0.01"
+                  step="0.01"
+                  placeholder="e.g. 3416"
+                  value={thirdPartyPremium}
+                  onChange={(e) => setThirdPartyPremium(e.target.value)}
+                  className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
+                />
+              </div>
+            ) : null}
             <div>
               <label
                 htmlFor="renew-gst"
@@ -306,7 +336,7 @@ export function QuickRenewDialog({
                 step="0.01"
                 value={gstOverride}
                 onChange={(e) => setGstOverride(e.target.value)}
-                placeholder={String(Math.round(computedNet * 0.18 * 100) / 100)}
+                placeholder={String(autoGst18)}
                 className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
               />
             </div>
@@ -324,17 +354,32 @@ export function QuickRenewDialog({
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--surface-canvas)] px-3 py-2 text-xs">
             <span className="tabular-figures text-[var(--text-secondary)]">
-              Net {formatINR(computedNet, true)} + {hasGstOverride ? "Custom GST" : "18% GST"}{" "}
+              Net {formatINR(computedNet, true)} +{" "}
+              {hasGstOverride ? `Custom GST (${effectiveGstPercent}%)` : "18% GST"}{" "}
               {formatINR(computedGST, true)}
             </span>
-            <span className="tabular-figures font-bold text-[var(--text-primary)]">
+            <span
+              className={`tabular-figures font-bold ${
+                computedGross > 0 ? "text-[var(--text-primary)]" : "text-amber-700"
+              }`}
+            >
               Gross {formatINR(computedGross, true)}
             </span>
           </div>
 
+          {!premiumCheck.valid ? (
+            <p role="alert" className="text-xs font-medium text-[#dc2626]">
+              {premiumCheck.error}
+            </p>
+          ) : premiumCheck.warning ? (
+            <p role="status" className="text-xs font-medium text-amber-800">
+              {premiumCheck.warning}
+            </p>
+          ) : null}
+
           <button
             type="submit"
-            disabled={isSubmitting}
+            disabled={isSubmitting || !premiumCheck.valid}
             className="pressable btn-primary-hover inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)] disabled:opacity-60"
           >
             {isSubmitting ? (
@@ -342,7 +387,9 @@ export function QuickRenewDialog({
             ) : (
               <CheckCircle2 className="h-4 w-4" />
             )}
-            Confirm 1-Click Renewal
+            {premiumCheck.valid
+              ? `Confirm 1-Click Renewal (${formatINR(computedGross, true)})`
+              : "Enter Renewal Premium to Confirm"}
           </button>
           <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
             <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#059669]" />

@@ -23,6 +23,7 @@ var (
 	ErrHasDependentRecords   = errors.New("cannot delete record while linked vehicles or policies exist")
 	ErrAlreadyRenewed        = errors.New("this policy has already been renewed")
 	ErrInvalidDateRange      = errors.New("policyExpiryDate cannot be before policyStartDate")
+	ErrInvalidPremium        = errors.New("invalid policy premium")
 )
 
 type cachedDashboardEntry struct {
@@ -1423,12 +1424,13 @@ func (s *Store) UpdatePolicy(ctx context.Context, policyID string, input UpdateP
 	var existing ExistingPolicyState
 	err = tx.QueryRow(
 		ctx,
-		`SELECT policy_start_date, policy_expiry_date, third_party_expiry_date,
+		`SELECT policy_type, policy_start_date, policy_expiry_date, third_party_expiry_date,
 		        own_damage_premium_inr::float8, third_party_premium_inr::float8,
 		        net_premium_inr::float8, gst_amount_inr::float8, gross_premium_inr::float8
 		 FROM policies WHERE id = $1 FOR UPDATE`,
 		policyID,
 	).Scan(
+		&existing.PolicyType,
 		&existing.PolicyStartDate,
 		&existing.PolicyExpiryDate,
 		&existing.ThirdPartyExpiryDate,
@@ -1695,13 +1697,17 @@ func (s *Store) RenewPolicy(ctx context.Context, oldPolicyID string, input Renew
 		addons = []string{}
 	}
 
+	odINR, tpINR := NormalizePolicyPremiumComponents(policyType, input.OwnDamagePremiumINR, input.ThirdPartyPremiumINR)
 	netINR, gstINR, grossINR, err := ComputePremiumTotals(
-		input.OwnDamagePremiumINR,
-		input.ThirdPartyPremiumINR,
+		odINR,
+		tpINR,
 		input.GSTOverride,
 		input.GrossOverride,
 	)
 	if err != nil {
+		return Policy{}, err
+	}
+	if err := ValidatePolicyPremium(policyType, odINR, tpINR, netINR, gstINR, grossINR, false); err != nil {
 		return Policy{}, err
 	}
 
@@ -1723,8 +1729,8 @@ func (s *Store) RenewPolicy(ctx context.Context, oldPolicyID string, input Renew
 		NoClaimBonusPercent:    ncbPercent,
 		ClaimTakenPreviousYear: input.ClaimTakenPreviousYear,
 		Addons:                 addons,
-		OwnDamagePremiumINR:    roundPaise(input.OwnDamagePremiumINR),
-		ThirdPartyPremiumINR:   roundPaise(input.ThirdPartyPremiumINR),
+		OwnDamagePremiumINR:    odINR,
+		ThirdPartyPremiumINR:   tpINR,
 		NetPremiumINR:          netINR,
 		GSTAmountINR:           gstINR,
 		GrossPremiumINR:        grossINR,

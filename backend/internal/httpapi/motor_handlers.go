@@ -809,13 +809,22 @@ func (h *MotorHandler) handleCreatePolicy(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	netINR, gstINR, grossINR, err := motor.ComputePremiumTotals(
+	odINR, tpINR := motor.NormalizePolicyPremiumComponents(
+		policyType,
 		payload.OwnDamagePremiumINR,
 		payload.ThirdPartyPremiumINR,
+	)
+	netINR, gstINR, grossINR, err := motor.ComputePremiumTotals(
+		odINR,
+		tpINR,
 		payload.GSTAmountINR,
 		payload.GrossPremiumINR,
 	)
 	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := motor.ValidatePolicyPremium(policyType, odINR, tpINR, netINR, gstINR, grossINR, false); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -857,8 +866,8 @@ func (h *MotorHandler) handleCreatePolicy(w http.ResponseWriter, r *http.Request
 		NoClaimBonusPercent:    payload.NoClaimBonusPercent,
 		ClaimTakenPreviousYear: payload.ClaimTakenPreviousYear,
 		Addons:                 addons,
-		OwnDamagePremiumINR:    payload.OwnDamagePremiumINR,
-		ThirdPartyPremiumINR:   payload.ThirdPartyPremiumINR,
+		OwnDamagePremiumINR:    odINR,
+		ThirdPartyPremiumINR:   tpINR,
 		NetPremiumINR:          netINR,
 		GSTAmountINR:           gstINR,
 		GrossPremiumINR:        grossINR,
@@ -1297,7 +1306,8 @@ func (h *MotorHandler) writeStoreError(w http.ResponseWriter, err error, fallbac
 		errors.Is(err, motor.ErrHasDependentRecords),
 		errors.Is(err, motor.ErrAlreadyRenewed):
 		writeError(w, http.StatusConflict, err.Error())
-	case errors.Is(err, motor.ErrInvalidDateRange):
+	case errors.Is(err, motor.ErrInvalidDateRange),
+		errors.Is(err, motor.ErrInvalidPremium):
 		writeError(w, http.StatusBadRequest, err.Error())
 	default:
 		h.logger.Error(fallbackMessage, "error", err)

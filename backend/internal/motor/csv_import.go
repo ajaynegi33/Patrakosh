@@ -272,6 +272,7 @@ func normalizeCSVRecord(rowNumber int, record []string, col map[string]int) (Par
 		return ParsedImportRow{}, fmt.Errorf("gross premium: %w", err)
 	}
 
+	odPrem, tpPrem = NormalizePolicyPremiumComponents(policyType, odPrem, tpPrem)
 	var grossOverride *float64
 	if grossInput > 0 {
 		grossOverride = &grossInput
@@ -280,10 +281,8 @@ func normalizeCSVRecord(rowNumber int, record []string, col map[string]int) (Par
 	if err != nil {
 		return ParsedImportRow{}, err
 	}
-	// If Excel only provided Gross Premium (no OD/TP split), back-calculate Net & 18% GST cleanly.
-	if odPrem == 0 && tpPrem == 0 && grossINR > 0 {
-		netINR = roundPaise(grossINR / (1 + defaultGSTRate))
-		gstINR = roundPaise(grossINR - netINR)
+	if err := ValidatePolicyPremium(policyType, odPrem, tpPrem, netINR, gstINR, grossINR, true); err != nil {
+		return ParsedImportRow{}, err
 	}
 
 	city := clampString(get("city"), MaxCityLength)

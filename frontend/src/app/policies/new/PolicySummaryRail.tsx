@@ -44,7 +44,11 @@ interface PolicySummaryRailProps {
   netNum: number;
   gstNum: number;
   isCustomGst: boolean;
+  effectiveGstPercent: number;
   grossNum: number;
+  premiumValid: boolean;
+  premiumMissingHint?: string;
+  premiumWarning?: string;
   isSaving: boolean;
 }
 
@@ -65,7 +69,11 @@ export function PolicySummaryRail({
   netNum,
   gstNum,
   isCustomGst,
+  effectiveGstPercent,
   grossNum,
+  premiumValid,
+  premiumMissingHint,
+  premiumWarning,
   isSaving,
 }: PolicySummaryRailProps) {
   const isTpOnly = policyType === "TP_ONLY";
@@ -77,6 +85,7 @@ export function PolicySummaryRail({
   if (!clientName) missingSteps.push("Select a client");
   if (!vehicle) missingSteps.push("Select a vehicle");
   if (!insurerName.trim()) missingSteps.push("Enter insurer name");
+  if (!premiumValid) missingSteps.push(premiumMissingHint || "Enter premium details");
 
   return (
     <aside aria-label="Live policy summary" className="lg:sticky lg:top-5">
@@ -210,7 +219,7 @@ export function PolicySummaryRail({
           </div>
           <div className="flex items-baseline justify-between gap-2">
             <span className="text-[var(--text-secondary)]">
-              {isCustomGst ? "GST (custom)" : "GST (18%)"}
+              {isCustomGst ? `GST (custom ${effectiveGstPercent}%)` : "GST (18%)"}
             </span>
             <span className="tabular-figures font-medium text-[var(--text-primary)]">
               {formatINR(gstNum, true)}
@@ -219,10 +228,19 @@ export function PolicySummaryRail({
 
           <div className="mt-2 flex items-baseline justify-between gap-2 border-t border-[var(--border-subtle)] pt-3">
             <span className="text-xs font-semibold text-[var(--text-primary)]">Gross payable</span>
-            <span className="tabular-figures text-lg font-bold text-[var(--text-primary)]">
+            <span
+              className={`tabular-figures text-lg font-bold ${
+                grossNum > 0 ? "text-[var(--text-primary)]" : "text-amber-700"
+              }`}
+            >
               {formatINR(grossNum, true)}
             </span>
           </div>
+          {premiumWarning ? (
+            <p className="rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800">
+              {premiumWarning}
+            </p>
+          ) : null}
         </div>
 
         {/* Readiness Hints */}

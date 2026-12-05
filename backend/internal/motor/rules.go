@@ -160,7 +160,22 @@ func NormalizeRegistrationNumber(raw string, isUnregisteredNew bool) (string, er
 	return cleaned, nil
 }
 
+// NormalizePolicyPremiumComponents zeroes out components that do not apply to the chosen policy type
+// (SAOD has no Third-Party premium; TP_ONLY has no Own Damage premium).
+func NormalizePolicyPremiumComponents(policyType string, ownDamageINR, thirdPartyINR float64) (float64, float64) {
+	switch strings.ToUpper(strings.TrimSpace(policyType)) {
+	case PolicyTypeSAOD:
+		return roundPaise(ownDamageINR), 0
+	case PolicyTypeTPOnly:
+		return 0, roundPaise(thirdPartyINR)
+	default:
+		return roundPaise(ownDamageINR), roundPaise(thirdPartyINR)
+	}
+}
+
 // ComputePremiumTotals computes Net, GST (default 18% unless overridden, e.g. 12% GCV TP), and Gross in INR.
+// When only a positive grossOverride is supplied (e.g. Gross-only CSV row), Net and 18% GST are back-calculated
+// cleanly so Net + GST == Gross always holds.
 func ComputePremiumTotals(
 	ownDamageINR float64,
 	thirdPartyINR float64,
@@ -168,7 +183,7 @@ func ComputePremiumTotals(
 	grossOverride *float64,
 ) (netINR float64, gstINR float64, grossINR float64, err error) {
 	if ownDamageINR < 0 || thirdPartyINR < 0 {
-		return 0, 0, 0, errors.New("premium amounts cannot be negative")
+		return 0, 0, 0, fmt.Errorf("%w: premium amounts cannot be negative", ErrInvalidPremium)
 	}
 	od := roundPaise(ownDamageINR)
 	tp := roundPaise(thirdPartyINR)
@@ -176,7 +191,10 @@ func ComputePremiumTotals(
 
 	if gstOverride != nil {
 		if *gstOverride < 0 {
-			return 0, 0, 0, errors.New("gstAmountInr cannot be negative")
+			return 0, 0, 0, fmt.Errorf("%w: gstAmountInr cannot be negative", ErrInvalidPremium)
+		}
+		if netINR > 0 && *gstOverride > netINR {
+			return 0, 0, 0, fmt.Errorf("%w: gstAmountInr cannot exceed net premium", ErrInvalidPremium)
 		}
 		gstINR = roundPaise(*gstOverride)
 	} else {
@@ -185,9 +203,13 @@ func ComputePremiumTotals(
 
 	if grossOverride != nil {
 		if *grossOverride < 0 {
-			return 0, 0, 0, errors.New("grossPremiumInr cannot be negative")
+			return 0, 0, 0, fmt.Errorf("%w: grossPremiumInr cannot be negative", ErrInvalidPremium)
 		}
 		grossINR = roundPaise(*grossOverride)
+		if od == 0 && tp == 0 && grossINR > 0 && gstOverride == nil {
+			netINR = roundPaise(grossINR / (1 + defaultGSTRate))
+			gstINR = roundPaise(grossINR - netINR)
+		}
 	} else {
 		grossINR = roundPaise(netINR + gstINR)
 	}
@@ -195,8 +217,43 @@ func ComputePremiumTotals(
 	return netINR, gstINR, grossINR, nil
 }
 
-// ExistingPolicyState captures the persisted dates and premium figures needed to validate and recalculate partial policy updates.
+// ValidatePolicyPremium ensures every saved motor policy has positive, policy-type-consistent premium figures.
+// When allowGrossOnly is true (CSV imports), a positive Gross Premium with back-calculated Net/GST is accepted.
+func ValidatePolicyPremium(
+	policyType string,
+	od, tp, net, gst, gross float64,
+	allowGrossOnly bool,
+) error {
+	if gross <= 0 || net <= 0 {
+		return fmt.Errorf("%w: premium details are required (total must be greater than ₹0)", ErrInvalidPremium)
+	}
+	if gst < 0 {
+		return fmt.Errorf("%w: gstAmountInr cannot be negative", ErrInvalidPremium)
+	}
+	if allowGrossOnly && od == 0 && tp == 0 {
+		return nil
+	}
+
+	switch strings.ToUpper(strings.TrimSpace(policyType)) {
+	case PolicyTypeSAOD:
+		if od <= 0 {
+			return fmt.Errorf("%w: Own Damage (OD) premium must be greater than ₹0 for Standalone OD policies", ErrInvalidPremium)
+		}
+	case PolicyTypeTPOnly:
+		if tp <= 0 {
+			return fmt.Errorf("%w: Third-Party (TP) premium must be greater than ₹0 for Third-Party Only policies", ErrInvalidPremium)
+		}
+	case PolicyTypeComprehensive:
+		if od <= 0 || tp <= 0 {
+			return fmt.Errorf("%w: both Own Damage (OD) and Third-Party (TP) premiums must be greater than ₹0 for Comprehensive policies", ErrInvalidPremium)
+		}
+	}
+	return nil
+}
+
+// ExistingPolicyState captures the persisted type, dates, and premium figures needed to validate and recalculate partial policy updates.
 type ExistingPolicyState struct {
+	PolicyType           string
 	PolicyStartDate      time.Time
 	PolicyExpiryDate     time.Time
 	ThirdPartyExpiryDate *time.Time
@@ -245,13 +302,22 @@ func ValidateMergedPolicyDates(existing ExistingPolicyState, input UpdatePolicyI
 	return nil
 }
 
-// ResolveUpdatedPolicyFinancials merges partial premium edits against the current row and recalculates Net, GST, and Gross.
+// ResolveUpdatedPolicyFinancials merges partial premium edits against the current row,
+// normalizes OD/TP for the effective policy type, recalculates Net/GST/Gross, and enforces positive premiums.
 func ResolveUpdatedPolicyFinancials(existing ExistingPolicyState, input UpdatePolicyInput) (ResolvedPolicyFinancials, error) {
+	finalPolicyType := existing.PolicyType
+	policyTypeChanged := false
+	if input.PolicyType != nil && strings.TrimSpace(*input.PolicyType) != "" {
+		finalPolicyType = strings.ToUpper(strings.TrimSpace(*input.PolicyType))
+		policyTypeChanged = finalPolicyType != strings.ToUpper(strings.TrimSpace(existing.PolicyType))
+	}
+
 	hasFinancialEdit := input.OwnDamagePremiumINR != nil ||
 		input.ThirdPartyPremiumINR != nil ||
 		input.NetPremiumINR != nil ||
 		input.GSTAmountINR != nil ||
-		input.GrossPremiumINR != nil
+		input.GrossPremiumINR != nil ||
+		policyTypeChanged
 	if !hasFinancialEdit {
 		return ResolvedPolicyFinancials{Updated: false}, nil
 	}
@@ -264,13 +330,14 @@ func ResolveUpdatedPolicyFinancials(existing ExistingPolicyState, input UpdatePo
 	if input.ThirdPartyPremiumINR != nil {
 		tp = *input.ThirdPartyPremiumINR
 	}
+	od, tp = NormalizePolicyPremiumComponents(finalPolicyType, od, tp)
 
-	// If caller supplies explicit GST, use it; if OD/TP changed without explicit GST, auto-compute 18%;
-	// otherwise preserve existing GST when only Gross or Net was adjusted.
+	// If caller supplies explicit GST, use it; if OD/TP or policy type changed without explicit GST,
+	// auto-compute 18%; otherwise preserve existing GST when only Gross or Net was adjusted.
 	var gstOverride *float64
 	if input.GSTAmountINR != nil {
 		gstOverride = input.GSTAmountINR
-	} else if input.OwnDamagePremiumINR == nil && input.ThirdPartyPremiumINR == nil {
+	} else if input.OwnDamagePremiumINR == nil && input.ThirdPartyPremiumINR == nil && !policyTypeChanged {
 		existingGST := existing.GSTAmountINR
 		gstOverride = &existingGST
 	}
@@ -282,7 +349,7 @@ func ResolveUpdatedPolicyFinancials(existing ExistingPolicyState, input UpdatePo
 	// Honor an explicit NetPremiumINR override when OD/TP were not supplied directly.
 	if input.NetPremiumINR != nil && input.OwnDamagePremiumINR == nil && input.ThirdPartyPremiumINR == nil {
 		if *input.NetPremiumINR < 0 {
-			return ResolvedPolicyFinancials{}, errors.New("netPremiumInr cannot be negative")
+			return ResolvedPolicyFinancials{}, fmt.Errorf("%w: netPremiumInr cannot be negative", ErrInvalidPremium)
 		}
 		netINR = roundPaise(*input.NetPremiumINR)
 		if input.GrossPremiumINR == nil {
@@ -290,10 +357,14 @@ func ResolveUpdatedPolicyFinancials(existing ExistingPolicyState, input UpdatePo
 		}
 	}
 
+	if err := ValidatePolicyPremium(finalPolicyType, od, tp, netINR, gstINR, grossINR, false); err != nil {
+		return ResolvedPolicyFinancials{}, err
+	}
+
 	return ResolvedPolicyFinancials{
 		Updated:              true,
-		OwnDamagePremiumINR:  roundPaise(od),
-		ThirdPartyPremiumINR: roundPaise(tp),
+		OwnDamagePremiumINR:  od,
+		ThirdPartyPremiumINR: tp,
 		NetPremiumINR:        netINR,
 		GSTAmountINR:         gstINR,
 		GrossPremiumINR:      grossINR,
