@@ -19,3 +19,5 @@ frontend/.next-dev/
 frontend/out/
 frontend/next-env.d.ts
 frontend/*.tsbuildinfo
+
+.idea
