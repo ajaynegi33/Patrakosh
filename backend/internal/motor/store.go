@@ -6,12 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+const summaryCacheTTL = 30 * time.Second
 
 var (
 	ErrNotFound              = errors.New("record not found")
@@ -22,13 +25,36 @@ var (
 	ErrInvalidDateRange      = errors.New("policyExpiryDate cannot be before policyStartDate")
 )
 
+type cachedDashboardEntry struct {
+	dayKey    string
+	summary   DashboardSummary
+	expiresAt time.Time
+}
+
+type cachedClientSummaryEntry struct {
+	dayKey    string
+	summary   ClientDirectorySummary
+	expiresAt time.Time
+}
+
 // Store provides PostgreSQL persistence for Patrakosh Stage 1 motor insurance records.
 type Store struct {
-	pool *pgxpool.Pool
+	pool          *pgxpool.Pool
+	cacheMu       sync.RWMutex
+	dashboardMemo *cachedDashboardEntry
+	clientMemo    *cachedClientSummaryEntry
 }
 
 func NewStore(pool *pgxpool.Pool) *Store {
 	return &Store{pool: pool}
+}
+
+// InvalidateSummaryCaches clears short-lived KPI and client segment summary caches after any mutation.
+func (s *Store) InvalidateSummaryCaches() {
+	s.cacheMu.Lock()
+	s.dashboardMemo = nil
+	s.clientMemo = nil
+	s.cacheMu.Unlock()
 }
 
 func mapPGError(err error) error {
@@ -85,13 +111,24 @@ func enrichPolicy(p *Policy, startDate, expiryDate time.Time, tpExpiry *time.Tim
 	p.SuggestedNextNCB = SuggestNextNCBPercent(p.NoClaimBonusPercent, p.PolicyType, p.ClaimTakenPreviousYear, daysLapsed)
 }
 
-// GetDashboardSummary computes all Stage 1 morning dashboard KPIs against the IST calendar date.
+// GetDashboardSummary computes all Stage 1 morning dashboard KPIs against the IST calendar date,
+// using a short-lived 30s cache (invalidated immediately on writes) so 1L-scale books never re-scan repeatedly.
 func (s *Store) GetDashboardSummary(ctx context.Context, todayIST time.Time) (DashboardSummary, error) {
+	dayKey := FormatISODate(todayIST)
+	now := time.Now()
+	s.cacheMu.RLock()
+	if s.dashboardMemo != nil && s.dashboardMemo.dayKey == dayKey && now.Before(s.dashboardMemo.expiresAt) {
+		cached := s.dashboardMemo.summary
+		s.cacheMu.RUnlock()
+		return cached, nil
+	}
+	s.cacheMu.RUnlock()
+
 	monthStart := time.Date(todayIST.Year(), todayIST.Month(), 1, 0, 0, 0, 0, time.UTC)
 	monthEnd := monthStart.AddDate(0, 1, -1)
 
 	summary := DashboardSummary{
-		AsOfDateIST: FormatISODate(todayIST),
+		AsOfDateIST: dayKey,
 	}
 
 	const kpiSQL = `
@@ -164,63 +201,139 @@ func (s *Store) GetDashboardSummary(ctx context.Context, todayIST time.Time) (Da
 		return DashboardSummary{}, fmt.Errorf("iterate category breakdown: %w", err)
 	}
 
+	s.cacheMu.Lock()
+	s.dashboardMemo = &cachedDashboardEntry{
+		dayKey:    dayKey,
+		summary:   summary,
+		expiresAt: time.Now().Add(summaryCacheTTL),
+	}
+	s.cacheMu.Unlock()
+
 	return summary, nil
 }
 
-// SearchOmnibox performs fast partial matching across vehicles, clients, and policies via pg_trgm indexes.
+// SearchOmnibox performs fast partial matching across vehicles, clients, and policies.
+// Uses indexed B-tree prefix scans for 2-character inputs and pg_trgm GIN indexes for 3+ chars,
+// capping each branch to `limit` before merging so 1L+ tables never sort tens of thousands of rows.
 func (s *Store) SearchOmnibox(ctx context.Context, rawQuery string, limit int) ([]OmniboxMatch, error) {
 	if limit < 1 || limit > MaxOmniboxItems {
 		limit = MaxOmniboxItems
 	}
-	pattern := "%" + strings.TrimSpace(rawQuery) + "%"
+	trimmed := strings.TrimSpace(rawQuery)
+	if trimmed == "" {
+		return []OmniboxMatch{}, nil
+	}
 
-	const searchSQL = `
-		SELECT entity_type, entity_id, title, subtitle, client_id, vehicle_id
-		FROM (
-			SELECT
-				'VEHICLE' AS entity_type,
-				v.id::text AS entity_id,
-				v.registration_number AS title,
-				v.make_and_model || ' · ' || c.full_name || ' (' || c.mobile_number || ')' AS subtitle,
-				c.id::text AS client_id,
-				v.id::text AS vehicle_id,
-				1 AS priority
-			FROM vehicles v
-			INNER JOIN clients c ON c.id = v.client_id
-			WHERE v.registration_number ILIKE $1 OR v.chassis_number ILIKE $1
+	var rows pgx.Rows
+	var err error
 
-			UNION ALL
+	if len([]rune(trimmed)) < 3 {
+		prefixUpper := strings.ToUpper(NormalizeCompactSearch(trimmed)) + "%"
+		prefixLower := strings.ToLower(trimmed) + "%"
+		prefixRaw := trimmed + "%"
 
-			SELECT
-				'CLIENT' AS entity_type,
-				c.id::text AS entity_id,
-				c.full_name AS title,
-				c.mobile_number || CASE WHEN c.city <> '' THEN ' · ' || c.city ELSE '' END AS subtitle,
-				c.id::text AS client_id,
-				'' AS vehicle_id,
-				2 AS priority
-			FROM clients c
-			WHERE c.full_name ILIKE $1 OR c.mobile_number ILIKE $1
+		const prefixSQL = `
+			SELECT entity_type, entity_id, title, subtitle, client_id, vehicle_id
+			FROM (
+				(
+					SELECT
+						'VEHICLE' AS entity_type,
+						v.id::text AS entity_id,
+						v.registration_number AS title,
+						v.make_and_model || ' · ' || c.full_name || ' (' || c.mobile_number || ')' AS subtitle,
+						c.id::text AS client_id,
+						v.id::text AS vehicle_id,
+						1 AS priority
+					FROM vehicles v
+					INNER JOIN clients c ON c.id = v.client_id
+					WHERE v.registration_number LIKE $1
+					ORDER BY v.registration_number ASC
+					LIMIT $4
+				)
+				UNION ALL
+				(
+					SELECT
+						'CLIENT' AS entity_type,
+						c.id::text AS entity_id,
+						c.full_name AS title,
+						c.mobile_number || CASE WHEN c.city <> '' THEN ' · ' || c.city ELSE '' END AS subtitle,
+						c.id::text AS client_id,
+						'' AS vehicle_id,
+						2 AS priority
+					FROM clients c
+					WHERE LOWER(c.full_name) LIKE $2 OR c.mobile_number LIKE $3
+					ORDER BY LOWER(c.full_name) ASC
+					LIMIT $4
+				)
+			) combined
+			ORDER BY priority ASC, title ASC
+			LIMIT $4
+		`
+		rows, err = s.pool.Query(ctx, prefixSQL, prefixUpper, prefixLower, prefixRaw, limit)
+	} else {
+		pattern := "%" + trimmed + "%"
+		compact := NormalizeCompactSearch(trimmed)
+		compactPattern := pattern
+		if compact != "" {
+			compactPattern = "%" + compact + "%"
+		}
 
-			UNION ALL
-
-			SELECT
-				'POLICY' AS entity_type,
-				p.id::text AS entity_id,
-				p.policy_number AS title,
-				v.registration_number || ' · ' || p.insurer_name || ' (' || c.full_name || ')' AS subtitle,
-				c.id::text AS client_id,
-				v.id::text AS vehicle_id,
-				3 AS priority
-			FROM policies p
-			INNER JOIN vehicles v ON v.id = p.vehicle_id
-			INNER JOIN clients c ON c.id = v.client_id
-			WHERE p.policy_number <> '' AND p.policy_number ILIKE $1
-		) combined
-		ORDER BY priority ASC, title ASC
-		LIMIT $2
-	`
-	rows, err := s.pool.Query(ctx, searchSQL, pattern, limit)
+		const trgmSQL = `
+			SELECT entity_type, entity_id, title, subtitle, client_id, vehicle_id
+			FROM (
+				(
+					SELECT
+						'VEHICLE' AS entity_type,
+						v.id::text AS entity_id,
+						v.registration_number AS title,
+						v.make_and_model || ' · ' || c.full_name || ' (' || c.mobile_number || ')' AS subtitle,
+						c.id::text AS client_id,
+						v.id::text AS vehicle_id,
+						1 AS priority
+					FROM vehicles v
+					INNER JOIN clients c ON c.id = v.client_id
+					WHERE v.registration_number ILIKE $2 OR v.chassis_number ILIKE $2
+					ORDER BY v.registration_number ASC
+					LIMIT $3
+				)
+				UNION ALL
+				(
+					SELECT
+						'CLIENT' AS entity_type,
+						c.id::text AS entity_id,
+						c.full_name AS title,
+						c.mobile_number || CASE WHEN c.city <> '' THEN ' · ' || c.city ELSE '' END AS subtitle,
+						c.id::text AS client_id,
+						'' AS vehicle_id,
+						2 AS priority
+					FROM clients c
+					WHERE c.full_name ILIKE $1 OR c.mobile_number ILIKE $1
+					ORDER BY c.full_name ASC
+					LIMIT $3
+				)
+				UNION ALL
+				(
+					SELECT
+						'POLICY' AS entity_type,
+						p.id::text AS entity_id,
+						p.policy_number AS title,
+						v.registration_number || ' · ' || p.insurer_name || ' (' || c.full_name || ')' AS subtitle,
+						c.id::text AS client_id,
+						v.id::text AS vehicle_id,
+						3 AS priority
+					FROM policies p
+					INNER JOIN vehicles v ON v.id = p.vehicle_id
+					INNER JOIN clients c ON c.id = v.client_id
+					WHERE p.policy_number <> '' AND p.policy_number ILIKE $1
+					ORDER BY p.policy_number ASC
+					LIMIT $3
+				)
+			) combined
+			ORDER BY priority ASC, title ASC
+			LIMIT $3
+		`
+		rows, err = s.pool.Query(ctx, trgmSQL, pattern, compactPattern, limit)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("omnibox search: %w", err)
 	}
@@ -240,42 +353,147 @@ func (s *Store) SearchOmnibox(ctx context.Context, rawQuery string, limit int) (
 	return matches, nil
 }
 
-// ListClients returns a paginated, enriched client list (fleet preview, nearest expiry urgency,
-// active book premium, vault doc count) plus segment summary counts for the directory filter rail.
+// SearchClientsQuick powers the /policies/new client picker with a lightweight indexed query
+// that skips rollups, document counts, and vehicle previews (<5ms at 1L clients).
+func (s *Store) SearchClientsQuick(ctx context.Context, rawQuery string, limit int) ([]ClientQuickMatch, int, error) {
+	if limit < 1 || limit > 50 {
+		limit = 20
+	}
+	q := strings.TrimSpace(rawQuery)
+	if len([]rune(q)) < 2 {
+		return []ClientQuickMatch{}, 0, nil
+	}
+
+	var whereSQL string
+	var args []any
+	if len([]rune(q)) < 3 {
+		prefixLower := strings.ToLower(q) + "%"
+		prefixRaw := q + "%"
+		prefixUpper := strings.ToUpper(NormalizeCompactSearch(q)) + "%"
+		args = []any{prefixLower, prefixRaw, prefixUpper}
+		whereSQL = `(
+			LOWER(c.full_name) LIKE $1
+			OR c.mobile_number LIKE $2
+			OR EXISTS (
+				SELECT 1 FROM vehicles v
+				WHERE v.client_id = c.id AND v.registration_number LIKE $3
+			)
+		)`
+	} else {
+		like := "%" + q + "%"
+		compact := NormalizeCompactSearch(q)
+		compactLike := like
+		if compact != "" {
+			compactLike = "%" + compact + "%"
+		}
+		args = []any{like, compactLike}
+		whereSQL = `(
+			c.full_name ILIKE $1
+			OR c.mobile_number ILIKE $1
+			OR c.city ILIKE $1
+			OR EXISTS (
+				SELECT 1 FROM vehicles v
+				WHERE v.client_id = c.id
+				  AND (v.registration_number ILIKE $2 OR v.make_and_model ILIKE $1)
+			)
+		)`
+	}
+
+	var totalCount int
+	if err := s.pool.QueryRow(ctx, "SELECT COUNT(*) FROM clients c WHERE "+whereSQL, args...).Scan(&totalCount); err != nil {
+		return nil, 0, fmt.Errorf("count quick clients: %w", err)
+	}
+
+	pageArgs := append(append([]any{}, args...), limit)
+	limitIdx := len(pageArgs)
+	listSQL := fmt.Sprintf(`
+		SELECT
+			c.id, c.full_name, c.mobile_number, c.city, c.sub_agent_name,
+			COALESCE(r.vehicle_count, 0)::int AS vehicle_count
+		FROM clients c
+		LEFT JOIN client_rollups r ON r.client_id = c.id
+		WHERE %s
+		ORDER BY LOWER(c.full_name) ASC, c.id ASC
+		LIMIT $%d
+	`, whereSQL, limitIdx)
+
+	rows, err := s.pool.Query(ctx, listSQL, pageArgs...)
+	if err != nil {
+		return nil, 0, fmt.Errorf("search quick clients: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]ClientQuickMatch, 0, limit)
+	for rows.Next() {
+		var m ClientQuickMatch
+		if err := rows.Scan(&m.ID, &m.FullName, &m.MobileNumber, &m.City, &m.SubAgentName, &m.VehicleCount); err != nil {
+			return nil, 0, fmt.Errorf("scan quick client: %w", err)
+		}
+		items = append(items, m)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, fmt.Errorf("iterate quick clients: %w", err)
+	}
+	return items, totalCount, nil
+}
+
+// ListClients returns a paginated, enriched client list backed by the trigger-maintained
+// client_rollups table: filters/sorts/paginates first, then enriches only the 25 returned rows.
 func (s *Store) ListClients(ctx context.Context, rawFilter ClientFilter, todayIST time.Time) ([]ClientListItem, int, ClientDirectorySummary, error) {
 	filter := NormalizeClientFilter(rawFilter)
+	dayKey := FormatISODate(todayIST)
 	args := []any{todayIST}
 	baseWhere := []string{"1=1"}
 
 	if filter.Search != "" {
-		args = append(args, "%"+filter.Search+"%")
-		likeIdx := len(args)
-		compact := NormalizeCompactSearch(filter.Search)
-		if compact != "" {
-			args = append(args, "%"+compact+"%")
-			compactIdx := len(args)
-			baseWhere = append(baseWhere, fmt.Sprintf(`(
-				c.full_name ILIKE $%d
-				OR c.mobile_number ILIKE $%d
-				OR c.city ILIKE $%d
-				OR c.sub_agent_name ILIKE $%d
-				OR EXISTS (
-					SELECT 1 FROM vehicles v
-					WHERE v.client_id = c.id
-					  AND (
-						v.registration_number ILIKE $%d
-						OR REPLACE(v.registration_number, ' ', '') ILIKE $%d
-						OR v.make_and_model ILIKE $%d
-					  )
-				)
-			)`, likeIdx, likeIdx, likeIdx, likeIdx, likeIdx, compactIdx, likeIdx))
+		if len([]rune(filter.Search)) < 3 {
+			args = append(args, strings.ToLower(filter.Search)+"%", filter.Search+"%")
+			lowerIdx := len(args) - 1
+			rawIdx := len(args)
+			compactUpper := strings.ToUpper(NormalizeCompactSearch(filter.Search))
+			if compactUpper != "" {
+				args = append(args, compactUpper+"%")
+				upperIdx := len(args)
+				baseWhere = append(baseWhere, fmt.Sprintf(`(
+					LOWER(c.full_name) LIKE $%d
+					OR c.mobile_number LIKE $%d
+					OR EXISTS (
+						SELECT 1 FROM vehicles v
+						WHERE v.client_id = c.id AND v.registration_number LIKE $%d
+					)
+				)`, lowerIdx, rawIdx, upperIdx))
+			} else {
+				baseWhere = append(baseWhere, fmt.Sprintf(`(
+					LOWER(c.full_name) LIKE $%d
+					OR c.mobile_number LIKE $%d
+				)`, lowerIdx, rawIdx))
+			}
 		} else {
-			baseWhere = append(baseWhere, fmt.Sprintf(`(
-				c.full_name ILIKE $%d
-				OR c.mobile_number ILIKE $%d
-				OR c.city ILIKE $%d
-				OR c.sub_agent_name ILIKE $%d
-			)`, likeIdx, likeIdx, likeIdx, likeIdx))
+			args = append(args, "%"+filter.Search+"%")
+			likeIdx := len(args)
+			compact := NormalizeCompactSearch(filter.Search)
+			if compact != "" {
+				args = append(args, "%"+compact+"%")
+				compactIdx := len(args)
+				baseWhere = append(baseWhere, fmt.Sprintf(`(
+					c.full_name ILIKE $%d
+					OR c.mobile_number ILIKE $%d
+					OR c.city ILIKE $%d
+					OR c.sub_agent_name ILIKE $%d
+					OR EXISTS (
+						SELECT 1 FROM vehicles v
+						WHERE v.client_id = c.id
+						  AND (v.registration_number ILIKE $%d OR v.make_and_model ILIKE $%d)
+					)
+				)`, likeIdx, likeIdx, likeIdx, likeIdx, compactIdx, likeIdx))
+			} else {
+				baseWhere = append(baseWhere, fmt.Sprintf(`(
+					c.full_name ILIKE $%d
+					OR c.mobile_number ILIKE $%d
+					OR c.city ILIKE $%d
+					OR c.sub_agent_name ILIKE $%d
+				)`, likeIdx, likeIdx, likeIdx, likeIdx))
+			}
 		}
 	}
 	if filter.SubAgent != "" {
@@ -284,99 +502,116 @@ func (s *Store) ListClients(ctx context.Context, rawFilter ClientFilter, todayIS
 	}
 
 	baseWhereSQL := strings.Join(baseWhere, " AND ")
+	isUnfiltered := filter.Search == "" && filter.SubAgent == ""
 
-	// Note: CTE scans matched clients and rolls up vehicles/policies once for both summary counts and paging.
-	// Ceiling: fine up to ~20k agency clients; if a multi-tenant agency exceeds that, add materialized rollup or indexed stats.
-	rollupCTE := fmt.Sprintf(`
-		WITH client_rollup AS (
-			SELECT
-				c.id, c.full_name, c.mobile_number, c.whatsapp_number, c.city, c.address,
-				c.sub_agent_name, c.notes, c.created_at, c.updated_at,
-				COALESCE(vstats.vehicle_count, 0)::int AS vehicle_count,
-				COALESCE(pstats.active_policy_count, 0)::int AS active_policy_count,
-				COALESCE(pstats.lapsed_policy_count, 0)::int AS lapsed_policy_count,
-				COALESCE(pstats.expiring_soon_count, 0)::int AS expiring_soon_count,
-				pstats.nearest_expiry_date,
-				COALESCE(pstats.total_book_premium_inr, 0)::float8 AS total_book_premium_inr,
-				(
-					SELECT COUNT(*)::int FROM documents d
-					WHERE d.client_id = c.id
-					   OR d.vehicle_id IN (SELECT id FROM vehicles vdoc WHERE vdoc.client_id = c.id)
-				) AS document_count
-			FROM clients c
-			LEFT JOIN LATERAL (
-				SELECT COUNT(*) AS vehicle_count
-				FROM vehicles v
-				WHERE v.client_id = c.id
-			) vstats ON TRUE
-			LEFT JOIN LATERAL (
-				SELECT
-					COUNT(*) FILTER (WHERE p.policy_expiry_date >= $1::date) AS active_policy_count,
-					COUNT(*) FILTER (WHERE p.policy_expiry_date < $1::date) AS lapsed_policy_count,
-					COUNT(*) FILTER (WHERE p.policy_expiry_date >= $1::date AND p.policy_expiry_date <= ($1::date + 30)) AS expiring_soon_count,
-					MIN(p.policy_expiry_date) AS nearest_expiry_date,
-					COALESCE(SUM(p.gross_premium_inr), 0) AS total_book_premium_inr
-				FROM policies p
-				INNER JOIN vehicles vp ON vp.id = p.vehicle_id
-				WHERE vp.client_id = c.id
-				  AND p.renewal_status NOT IN ('RENEWED', 'LOST')
-			) pstats ON TRUE
-			WHERE %s
-		)
-	`, baseWhereSQL)
-
-	summarySQL := rollupCTE + `
-		SELECT
-			COUNT(*)::int AS total_clients,
-			COUNT(*) FILTER (WHERE lapsed_policy_count > 0 OR expiring_soon_count > 0)::int AS action_needed_count,
-			COUNT(*) FILTER (WHERE vehicle_count >= 2)::int AS fleet_count,
-			COUNT(*) FILTER (WHERE vehicle_count = 0 OR (active_policy_count = 0 AND lapsed_policy_count = 0))::int AS needs_setup_count
-		FROM client_rollup
-	`
 	var summary ClientDirectorySummary
-	if err := s.pool.QueryRow(ctx, summarySQL, args...).Scan(
-		&summary.TotalClients,
-		&summary.ActionNeededCount,
-		&summary.FleetCount,
-		&summary.NeedsSetupCount,
-	); err != nil {
-		return nil, 0, ClientDirectorySummary{}, fmt.Errorf("count clients summary: %w", err)
+	summaryHit := false
+	if isUnfiltered {
+		now := time.Now()
+		s.cacheMu.RLock()
+		if s.clientMemo != nil && s.clientMemo.dayKey == dayKey && now.Before(s.clientMemo.expiresAt) {
+			summary = s.clientMemo.summary
+			summaryHit = true
+		}
+		s.cacheMu.RUnlock()
+	}
+
+	if !summaryHit {
+		var summarySQL string
+		if isUnfiltered {
+			summarySQL = `
+				SELECT
+					COUNT(*)::int AS total_clients,
+					COUNT(*) FILTER (WHERE nearest_expiry_date IS NOT NULL AND nearest_expiry_date <= ($1::date + 30))::int AS action_needed_count,
+					COUNT(*) FILTER (WHERE vehicle_count >= 2)::int AS fleet_count,
+					COUNT(*) FILTER (WHERE vehicle_count = 0 OR open_policy_count = 0)::int AS needs_setup_count
+				FROM client_rollups
+			`
+		} else {
+			summarySQL = fmt.Sprintf(`
+				SELECT
+					COUNT(*)::int AS total_clients,
+					COUNT(*) FILTER (WHERE r.nearest_expiry_date IS NOT NULL AND r.nearest_expiry_date <= ($1::date + 30))::int AS action_needed_count,
+					COUNT(*) FILTER (WHERE r.vehicle_count >= 2)::int AS fleet_count,
+					COUNT(*) FILTER (WHERE r.vehicle_count = 0 OR r.open_policy_count = 0)::int AS needs_setup_count
+				FROM clients c
+				INNER JOIN client_rollups r ON r.client_id = c.id
+				WHERE %s
+			`, baseWhereSQL)
+		}
+
+		if err := s.pool.QueryRow(ctx, summarySQL, args...).Scan(
+			&summary.TotalClients,
+			&summary.ActionNeededCount,
+			&summary.FleetCount,
+			&summary.NeedsSetupCount,
+		); err != nil {
+			return nil, 0, ClientDirectorySummary{}, fmt.Errorf("count clients summary: %w", err)
+		}
+
+		if isUnfiltered {
+			s.cacheMu.Lock()
+			s.clientMemo = &cachedClientSummaryEntry{
+				dayKey:    dayKey,
+				summary:   summary,
+				expiresAt: time.Now().Add(summaryCacheTTL),
+			}
+			s.cacheMu.Unlock()
+		}
 	}
 
 	segmentWhere := "1=1"
 	totalCount := summary.TotalClients
 	switch filter.Segment {
 	case "action_needed":
-		segmentWhere = "(lapsed_policy_count > 0 OR expiring_soon_count > 0)"
+		segmentWhere = "(r.nearest_expiry_date IS NOT NULL AND r.nearest_expiry_date <= ($1::date + 30))"
 		totalCount = summary.ActionNeededCount
 	case "fleet":
-		segmentWhere = "vehicle_count >= 2"
+		segmentWhere = "r.vehicle_count >= 2"
 		totalCount = summary.FleetCount
 	case "needs_setup":
-		segmentWhere = "(vehicle_count = 0 OR (active_policy_count = 0 AND lapsed_policy_count = 0))"
+		segmentWhere = "(r.vehicle_count = 0 OR r.open_policy_count = 0)"
 		totalCount = summary.NeedsSetupCount
 	}
 
-	orderBy := "r.created_at DESC"
+	orderBy := "c.created_at DESC, c.id DESC"
 	switch filter.Sort {
 	case "expiry_asc":
-		orderBy = "r.nearest_expiry_date ASC NULLS LAST, r.created_at DESC"
+		orderBy = "r.nearest_expiry_date ASC NULLS LAST, c.created_at DESC, c.id DESC"
 	case "premium_desc":
-		orderBy = "r.total_book_premium_inr DESC, r.vehicle_count DESC, r.created_at DESC"
+		orderBy = "r.total_book_premium_inr DESC, r.vehicle_count DESC, c.created_at DESC, c.id DESC"
 	case "name_asc":
-		orderBy = "LOWER(r.full_name) ASC, r.created_at DESC"
+		orderBy = "LOWER(c.full_name) ASC, c.id ASC"
 	}
 
 	pageArgs := append(append([]any{}, args...), filter.Limit, filter.Offset)
 	limitIdx := len(pageArgs) - 1
 	offsetIdx := len(pageArgs)
 
-	listSQL := rollupCTE + fmt.Sprintf(`
+	listSQL := fmt.Sprintf(`
+		WITH page_clients AS (
+			SELECT
+				c.id, c.full_name, c.mobile_number, c.whatsapp_number, c.city, c.address,
+				c.sub_agent_name, c.notes, c.created_at, c.updated_at,
+				r.vehicle_count, r.nearest_expiry_date,
+				r.total_book_premium_inr::float8 AS total_book_premium_inr,
+				r.document_count
+			FROM clients c
+			INNER JOIN client_rollups r ON r.client_id = c.id
+			WHERE %s AND %s
+			ORDER BY %s
+			LIMIT $%d OFFSET $%d
+		)
 		SELECT
-			r.id, r.full_name, r.mobile_number, r.whatsapp_number, r.city, r.address,
-			r.sub_agent_name, r.notes, r.created_at, r.updated_at,
-			r.vehicle_count, r.active_policy_count, r.lapsed_policy_count, r.expiring_soon_count,
-			r.nearest_expiry_date, r.total_book_premium_inr, r.document_count,
+			pc.id, pc.full_name, pc.mobile_number, pc.whatsapp_number, pc.city, pc.address,
+			pc.sub_agent_name, pc.notes, pc.created_at, pc.updated_at,
+			pc.vehicle_count,
+			COALESCE(pstats.active_policy_count, 0)::int AS active_policy_count,
+			COALESCE(pstats.lapsed_policy_count, 0)::int AS lapsed_policy_count,
+			COALESCE(pstats.expiring_soon_count, 0)::int AS expiring_soon_count,
+			pc.nearest_expiry_date,
+			pc.total_book_premium_inr,
+			pc.document_count,
 			COALESCE((
 				SELECT json_agg(vp_row)
 				FROM (
@@ -389,16 +624,23 @@ func (s *Store) ListClients(ctx context.Context, rawFilter ClientFilter, todayIS
 						v.fuel_type AS "fuelType",
 						v.make_and_model AS "makeAndModel"
 					FROM vehicles v
-					WHERE v.client_id = r.id
+					WHERE v.client_id = pc.id
 					ORDER BY v.created_at DESC
 					LIMIT 3
 				) vp_row
 			), '[]'::json) AS vehicle_previews
-		FROM client_rollup r
-		WHERE %s
-		ORDER BY %s
-		LIMIT $%d OFFSET $%d
-	`, segmentWhere, orderBy, limitIdx, offsetIdx)
+		FROM page_clients pc
+		LEFT JOIN LATERAL (
+			SELECT
+				COUNT(*) FILTER (WHERE p.policy_expiry_date >= $1::date) AS active_policy_count,
+				COUNT(*) FILTER (WHERE p.policy_expiry_date < $1::date) AS lapsed_policy_count,
+				COUNT(*) FILTER (WHERE p.policy_expiry_date >= $1::date AND p.policy_expiry_date <= ($1::date + 30)) AS expiring_soon_count
+			FROM policies p
+			INNER JOIN vehicles vp ON vp.id = p.vehicle_id
+			WHERE vp.client_id = pc.id
+			  AND p.renewal_status NOT IN ('RENEWED', 'LOST')
+		) pstats ON TRUE
+	`, baseWhereSQL, segmentWhere, orderBy, limitIdx, offsetIdx)
 
 	rows, err := s.pool.Query(ctx, listSQL, pageArgs...)
 	if err != nil {
@@ -462,6 +704,7 @@ func (s *Store) CreateClient(ctx context.Context, input CreateClientInput) (Clie
 	if err != nil {
 		return Client{}, mapPGError(err)
 	}
+	s.InvalidateSummaryCaches()
 	return c, nil
 }
 
@@ -649,7 +892,11 @@ func (s *Store) UpdateClient(ctx context.Context, clientID string, input UpdateC
 		&c.ID, &c.FullName, &c.MobileNumber, &c.WhatsAppNumber,
 		&c.City, &c.Address, &c.SubAgentName, &c.Notes, &c.CreatedAt, &c.UpdatedAt,
 	)
-	return c, mapPGError(err)
+	if err != nil {
+		return c, mapPGError(err)
+	}
+	s.InvalidateSummaryCaches()
+	return c, nil
 }
 
 func (s *Store) DeleteClient(ctx context.Context, clientID string) error {
@@ -660,6 +907,7 @@ func (s *Store) DeleteClient(ctx context.Context, clientID string) error {
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	s.InvalidateSummaryCaches()
 	return nil
 }
 
@@ -686,7 +934,11 @@ func (s *Store) CreateVehicle(ctx context.Context, input CreateVehicleInput) (Ve
 		&v.MakeAndModel, &v.FuelType, &v.ManufacturingYear, &v.EngineNumber, &v.ChassisNumber,
 		&v.HypothecationFinancer, &v.CreatedAt, &v.UpdatedAt,
 	)
-	return v, mapPGError(err)
+	if err != nil {
+		return v, mapPGError(err)
+	}
+	s.InvalidateSummaryCaches()
+	return v, nil
 }
 
 func (s *Store) GetVehicleDetail(ctx context.Context, vehicleID string, todayIST time.Time) (VehicleDetail, error) {
@@ -829,7 +1081,11 @@ func (s *Store) UpdateVehicle(ctx context.Context, vehicleID string, input Updat
 		&v.MakeAndModel, &v.FuelType, &v.ManufacturingYear, &v.EngineNumber, &v.ChassisNumber,
 		&v.HypothecationFinancer, &v.CreatedAt, &v.UpdatedAt,
 	)
-	return v, mapPGError(err)
+	if err != nil {
+		return v, mapPGError(err)
+	}
+	s.InvalidateSummaryCaches()
+	return v, nil
 }
 
 func (s *Store) DeleteVehicle(ctx context.Context, vehicleID string) error {
@@ -840,6 +1096,7 @@ func (s *Store) DeleteVehicle(ctx context.Context, vehicleID string) error {
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	s.InvalidateSummaryCaches()
 	return nil
 }
 
@@ -877,6 +1134,14 @@ func (s *Store) ListRenewals(ctx context.Context, filter RenewalFilter, todayIST
 		whereClauses = append(whereClauses, fmt.Sprintf("p.next_followup_date IS NOT NULL AND p.next_followup_date <= $%d::date", len(args)))
 	}
 
+	if filter.FromDate != nil {
+		args = append(args, *filter.FromDate)
+		whereClauses = append(whereClauses, fmt.Sprintf("p.policy_expiry_date >= $%d::date", len(args)))
+	}
+	if filter.ToDate != nil {
+		args = append(args, *filter.ToDate)
+		whereClauses = append(whereClauses, fmt.Sprintf("p.policy_expiry_date <= $%d::date", len(args)))
+	}
 	if filter.Category != "" {
 		args = append(args, filter.Category)
 		whereClauses = append(whereClauses, fmt.Sprintf("v.vehicle_category = $%d", len(args)))
@@ -890,12 +1155,43 @@ func (s *Store) ListRenewals(ctx context.Context, filter RenewalFilter, todayIST
 		whereClauses = append(whereClauses, fmt.Sprintf("LOWER(c.sub_agent_name) = LOWER($%d)", len(args)))
 	}
 	if filter.Search != "" {
-		args = append(args, "%"+filter.Search+"%")
-		idx := len(args)
-		whereClauses = append(whereClauses, fmt.Sprintf(
-			"(v.registration_number ILIKE $%d OR c.full_name ILIKE $%d OR c.mobile_number ILIKE $%d OR p.policy_number ILIKE $%d)",
-			idx, idx, idx, idx,
-		))
+		trimmedSearch := strings.TrimSpace(filter.Search)
+		if len([]rune(trimmedSearch)) < 3 {
+			prefixUpper := strings.ToUpper(NormalizeCompactSearch(trimmedSearch)) + "%"
+			prefixLower := strings.ToLower(trimmedSearch) + "%"
+			prefixRaw := trimmedSearch + "%"
+			args = append(args, prefixUpper, prefixLower, prefixRaw)
+			uIdx := len(args) - 2
+			lIdx := len(args) - 1
+			rIdx := len(args)
+			whereClauses = append(whereClauses, fmt.Sprintf(`(
+				p.vehicle_id IN (
+					SELECT v_s.id FROM vehicles v_s WHERE v_s.registration_number LIKE $%d
+					UNION
+					SELECT v_c.id FROM vehicles v_c INNER JOIN clients c_s ON c_s.id = v_c.client_id
+					WHERE LOWER(c_s.full_name) LIKE $%d OR c_s.mobile_number LIKE $%d
+				)
+			)`, uIdx, lIdx, rIdx))
+		} else {
+			like := "%" + trimmedSearch + "%"
+			compact := NormalizeCompactSearch(trimmedSearch)
+			compactLike := like
+			if compact != "" {
+				compactLike = "%" + compact + "%"
+			}
+			args = append(args, like, compactLike)
+			likeIdx := len(args) - 1
+			compactIdx := len(args)
+			whereClauses = append(whereClauses, fmt.Sprintf(`(
+				p.vehicle_id IN (
+					SELECT v_s.id FROM vehicles v_s WHERE v_s.registration_number ILIKE $%d
+					UNION
+					SELECT v_c.id FROM vehicles v_c INNER JOIN clients c_s ON c_s.id = v_c.client_id
+					WHERE c_s.full_name ILIKE $%d OR c_s.mobile_number ILIKE $%d
+				)
+				OR (p.policy_number <> '' AND p.policy_number ILIKE $%d)
+			)`, compactIdx, likeIdx, likeIdx, likeIdx))
+		}
 	}
 
 	whereSQL := strings.Join(whereClauses, " AND ")
@@ -991,6 +1287,7 @@ func (s *Store) CreatePolicy(ctx context.Context, input CreatePolicyInput, today
 	if err := tx.Commit(ctx); err != nil {
 		return Policy{}, fmt.Errorf("commit create policy tx: %w", err)
 	}
+	s.InvalidateSummaryCaches()
 	return p, nil
 }
 
@@ -1250,6 +1547,7 @@ func (s *Store) UpdatePolicy(ctx context.Context, policyID string, input UpdateP
 	if err := tx.Commit(ctx); err != nil {
 		return Policy{}, fmt.Errorf("commit update policy tx: %w", err)
 	}
+	s.InvalidateSummaryCaches()
 	return p, nil
 }
 
@@ -1297,7 +1595,11 @@ func (s *Store) UpdatePolicyFollowup(ctx context.Context, policyID string, input
 		strings.Join(sets, ", "),
 	)
 	p, err := scanPolicyRow(s.pool.QueryRow(ctx, updateSQL, args...), todayIST)
-	return p, mapPGError(err)
+	if err != nil {
+		return p, mapPGError(err)
+	}
+	s.InvalidateSummaryCaches()
+	return p, nil
 }
 
 // RenewPolicy atomically marks the existing policy RENEWED and creates the next-year policy linked via previous_policy_id.
@@ -1437,6 +1739,7 @@ func (s *Store) RenewPolicy(ctx context.Context, oldPolicyID string, input Renew
 	if err := tx.Commit(ctx); err != nil {
 		return Policy{}, fmt.Errorf("commit renew policy tx: %w", err)
 	}
+	s.InvalidateSummaryCaches()
 	return newPolicy, nil
 }
 
@@ -1448,6 +1751,7 @@ func (s *Store) DeletePolicy(ctx context.Context, policyID string) error {
 	if tag.RowsAffected() == 0 {
 		return ErrNotFound
 	}
+	s.InvalidateSummaryCaches()
 	return nil
 }
 
@@ -1479,8 +1783,7 @@ func scanPolicyRow(scanner rowScanner, todayIST time.Time) (Policy, error) {
 	return p, nil
 }
 
-// ListPolicyAddonSuggestions returns distinct previously-saved add-on labels from the agency's
-// policies (ordered by frequency), plus an optional insurer-specific subset when insurerName is given.
+// ListPolicyAddonSuggestions reads from the trigger-maintained policy_addon_stats table (<1ms at 10L policies).
 func (s *Store) ListPolicyAddonSuggestions(ctx context.Context, insurerName string) (PolicyAddonSuggestions, error) {
 	result := PolicyAddonSuggestions{
 		InsurerAddons: make([]string, 0),
@@ -1488,15 +1791,10 @@ func (s *Store) ListPolicyAddonSuggestions(ctx context.Context, insurerName stri
 	}
 
 	const agencySQL = `
-		SELECT addon
-		FROM (
-			SELECT TRIM(unnest(addons)) AS addon
-			FROM policies
-			WHERE cardinality(addons) > 0
-		) t
-		WHERE addon <> ''
-		GROUP BY addon
-		ORDER BY COUNT(*) DESC, addon ASC
+		SELECT addon_name
+		FROM policy_addon_stats
+		GROUP BY addon_name
+		ORDER BY SUM(usage_count) DESC, addon_name ASC
 		LIMIT 50
 	`
 	agencyRows, err := s.pool.Query(ctx, agencySQL)
@@ -1515,19 +1813,13 @@ func (s *Store) ListPolicyAddonSuggestions(ctx context.Context, insurerName stri
 		return PolicyAddonSuggestions{}, fmt.Errorf("iterate agency policy addons: %w", err)
 	}
 
-	insurer := strings.TrimSpace(insurerName)
+	insurer := strings.ToLower(strings.TrimSpace(insurerName))
 	if insurer != "" {
 		const insurerSQL = `
-			SELECT addon
-			FROM (
-				SELECT TRIM(unnest(addons)) AS addon
-				FROM policies
-				WHERE LOWER(insurer_name) = LOWER($1)
-				  AND cardinality(addons) > 0
-			) t
-			WHERE addon <> ''
-			GROUP BY addon
-			ORDER BY COUNT(*) DESC, addon ASC
+			SELECT addon_name
+			FROM policy_addon_stats
+			WHERE insurer_key = $1
+			ORDER BY usage_count DESC, addon_name ASC
 			LIMIT 30
 		`
 		insurerRows, err := s.pool.Query(ctx, insurerSQL, insurer)

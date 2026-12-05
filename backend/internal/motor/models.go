@@ -183,6 +183,15 @@ type OmniboxMatch struct {
 	VehicleID  string `json:"vehicleId,omitempty"`
 }
 
+type ClientQuickMatch struct {
+	ID           string `json:"id"`
+	FullName     string `json:"fullName"`
+	MobileNumber string `json:"mobileNumber"`
+	City         string `json:"city"`
+	SubAgentName string `json:"subAgentName"`
+	VehicleCount int    `json:"vehicleCount"`
+}
+
 type ClientFilter struct {
 	Search   string
 	SubAgent string
@@ -199,8 +208,16 @@ type RenewalFilter struct {
 	Status   string
 	SubAgent string
 	Search   string
+	FromDate *time.Time
+	ToDate   *time.Time
 	Limit    int
 	Offset   int
+}
+
+type ExportRenewalsFilter struct {
+	FromDate *time.Time
+	ToDate   *time.Time
+	Status   string
 }
 
 type CreateClientInput struct {

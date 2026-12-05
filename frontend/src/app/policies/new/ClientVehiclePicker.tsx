@@ -20,9 +20,9 @@ import {
 import {
   createClient,
   createVehicle,
-  listClients,
+  searchClientsQuick,
   type ClientDetail,
-  type ClientListItem,
+  type ClientQuickMatch,
   type FuelType,
   type VehicleCategory,
   type VehicleSubtype,
@@ -68,7 +68,8 @@ export function ClientVehiclePicker({
   const comboboxContainerRef = useRef<HTMLDivElement>(null);
 
   const [clientSearch, setClientSearch] = useState("");
-  const [clientResults, setClientResults] = useState<ClientListItem[]>([]);
+  const [clientResults, setClientResults] = useState<ClientQuickMatch[]>([]);
+  const [totalMatches, setTotalMatches] = useState(0);
   const [isSearchingClients, setIsSearchingClients] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -82,29 +83,38 @@ export function ClientVehiclePicker({
 
   useEffect(() => {
     if (selectedClientId || !dropdownOpen) return;
-    let active = true;
+    const trimmed = clientSearch.trim();
+    if (trimmed.length < 2) {
+      setClientResults([]);
+      setTotalMatches(0);
+      setIsSearchingClients(false);
+      return;
+    }
+
+    const controller = new AbortController();
     setIsSearchingClients(true);
     const timer = window.setTimeout(() => {
-      void listClients({
-        search: clientSearch.trim() || undefined,
-        limit: 20,
-        offset: 0,
-      })
+      void searchClientsQuick(trimmed, 20, controller.signal)
         .then((res) => {
-          if (!active) return;
           setClientResults(res.items);
+          setTotalMatches(res.totalCount);
           setActiveIndex(0);
         })
         .catch(() => {
-          if (active) setClientResults([]);
+          if (!controller.signal.aborted) {
+            setClientResults([]);
+            setTotalMatches(0);
+          }
         })
         .finally(() => {
-          if (active) setIsSearchingClients(false);
+          if (!controller.signal.aborted) {
+            setIsSearchingClients(false);
+          }
         });
-    }, 160);
+    }, 180);
     return () => {
-      active = false;
       window.clearTimeout(timer);
+      controller.abort();
     };
   }, [clientSearch, dropdownOpen, selectedClientId]);
 
@@ -122,7 +132,7 @@ export function ClientVehiclePicker({
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, [dropdownOpen]);
 
-  const handleChooseClient = (c: ClientListItem) => {
+  const handleChooseClient = (c: ClientQuickMatch) => {
     onSelectClient({
       id: c.id,
       fullName: c.fullName,
@@ -304,7 +314,7 @@ export function ClientVehiclePicker({
                     setDropdownOpen(false);
                   }
                 }}
-                placeholder="Search by name or 10-digit mobile"
+                placeholder="Type at least 2 chars: name, mobile, or RC plate…"
                 className="min-h-11 w-full rounded-xl border border-zinc-300 bg-white py-2 pl-9 pr-9 text-[var(--text-primary)]"
               />
               {clientSearch ? (
@@ -323,9 +333,13 @@ export function ClientVehiclePicker({
               <div
                 id={listboxId}
                 role="listbox"
-                className="absolute inset-x-0 top-[calc(100%+6px)] z-30 max-h-60 overflow-y-auto overscroll-contain rounded-xl border border-[var(--border-subtle)] bg-white p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.09)]"
+                className="absolute inset-x-0 top-[calc(100%+6px)] z-30 max-h-64 overflow-y-auto overscroll-contain rounded-xl border border-[var(--border-subtle)] bg-white p-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.09)]"
               >
-                {isSearchingClients ? (
+                {clientSearch.trim().length < 2 ? (
+                  <p className="px-3 py-3 text-xs text-zinc-500">
+                    Type at least 2 characters (name, 10-digit mobile, or RC plate) to search clients.
+                  </p>
+                ) : isSearchingClients ? (
                   <div className="space-y-1.5 p-1.5">
                     {Array.from({ length: 3 }).map((_, idx) => (
                       <div key={idx} className="flex items-center gap-2.5 px-2 py-1.5">
@@ -339,11 +353,7 @@ export function ClientVehiclePicker({
                   </div>
                 ) : clientResults.length === 0 ? (
                   <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-3 text-xs text-zinc-600">
-                    <span>
-                      {clientSearch.trim()
-                        ? `No client matches "${clientSearch.trim()}".`
-                        : "No clients added yet."}
-                    </span>
+                    <span>No client matches &ldquo;{clientSearch.trim()}&rdquo;.</span>
                     <button
                       type="button"
                       onClick={() => {
@@ -356,36 +366,45 @@ export function ClientVehiclePicker({
                     </button>
                   </div>
                 ) : (
-                  clientResults.map((c, idx) => {
-                    const highlighted = idx === activeIndex;
-                    return (
-                      <button
-                        key={c.id}
-                        type="button"
-                        role="option"
-                        aria-selected={highlighted}
-                        onMouseEnter={() => setActiveIndex(idx)}
-                        onClick={() => handleChooseClient(c)}
-                        className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left ${
-                          highlighted ? "bg-[#ecfdf5] text-[#047857]" : "text-[var(--text-primary)]"
-                        }`}
-                      >
-                        <div className="flex min-w-0 items-center gap-2.5">
-                          <HumanAvatar seed={c.id} name={c.fullName} size="sm" />
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-semibold">{c.fullName}</p>
-                            <p className="tabular-figures truncate text-xs text-zinc-500">
-                              +91 {c.mobileNumber}
-                              {c.city ? ` · ${c.city}` : ""}
-                            </p>
+                  <>
+                    {clientResults.map((c, idx) => {
+                      const highlighted = idx === activeIndex;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          role="option"
+                          aria-selected={highlighted}
+                          onMouseEnter={() => setActiveIndex(idx)}
+                          onClick={() => handleChooseClient(c)}
+                          className={`flex min-h-11 w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left ${
+                            highlighted ? "bg-[#ecfdf5] text-[#047857]" : "text-[var(--text-primary)]"
+                          }`}
+                        >
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <HumanAvatar seed={c.id} name={c.fullName} size="sm" />
+                            <div className="min-w-0">
+                              <p className="truncate text-sm font-semibold">{c.fullName}</p>
+                              <p className="tabular-figures truncate text-xs text-zinc-500">
+                                +91 {c.mobileNumber}
+                                {c.city ? ` · ${c.city}` : ""}
+                              </p>
+                            </div>
                           </div>
-                        </div>
-                        <span className="tabular-figures shrink-0 text-[11px] font-medium text-zinc-500">
-                          {c.vehicleCount} {c.vehicleCount === 1 ? "vehicle" : "vehicles"}
-                        </span>
-                      </button>
-                    );
-                  })
+                          <span className="tabular-figures shrink-0 text-[11px] font-medium text-zinc-500">
+                            {c.vehicleCount} {c.vehicleCount === 1 ? "vehicle" : "vehicles"}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    {totalMatches > clientResults.length ? (
+                      <p className="tabular-figures border-t border-[var(--border-subtle)] px-3 py-2 text-[11px] text-zinc-500">
+                        Showing {clientResults.length} of{" "}
+                        {new Intl.NumberFormat("en-IN").format(totalMatches)} matches — type mobile
+                        or city to narrow.
+                      </p>
+                    ) : null}
+                  </>
                 )}
               </div>
             ) : null}

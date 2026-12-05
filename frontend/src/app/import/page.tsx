@@ -52,6 +52,8 @@ function ImportExportContent() {
   const [isPreviewing, setIsPreviewing] = useState(false);
   const [isCommitting, setIsCommitting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
+  const [exportFromDate, setExportFromDate] = useState("");
+  const [exportToDate, setExportToDate] = useState("");
 
   if (user?.role !== "OWNER") {
     return (
@@ -134,9 +136,16 @@ function ImportExportContent() {
 
   const handleExportCSV = async () => {
     if (isExporting) return;
+    if (exportFromDate && exportToDate && exportToDate < exportFromDate) {
+      toast.error("Expiry To date cannot be earlier than From date.");
+      return;
+    }
     setIsExporting(true);
     try {
-      await downloadRenewalsCSV();
+      await downloadRenewalsCSV({
+        fromDate: exportFromDate || undefined,
+        toDate: exportToDate || undefined,
+      });
       toast.success("Downloaded renewals backup CSV");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Export failed");
@@ -324,26 +333,74 @@ function ImportExportContent() {
         </section>
       ) : null}
 
-      {/* Owner-Only CSV Backup Export */}
-      <section className="surface-card flex flex-wrap items-center justify-between gap-3 rounded-2xl p-4 sm:p-5">
-        <div>
-          <h2 className="text-sm font-bold text-[var(--text-primary)]">
-            Owner-Only CSV Backup Export
-          </h2>
-          <p className="text-xs text-[var(--text-secondary)]">
-            Download all policies as an Excel-safe UTF-8 CSV snapshot (audited &amp; blocked for
-            Staff accounts).
-          </p>
+      {/* Owner-Only Streaming CSV Backup Export */}
+      <section className="surface-card space-y-3 rounded-2xl p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-[var(--text-primary)]">
+              Owner-Only CSV Backup Export
+            </h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Streams full or date-filtered policies directly as an Excel-safe UTF-8 CSV (no
+              10,000-row cap; audited &amp; blocked for Staff accounts).
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={isExporting}
+            onClick={() => void handleExportCSV()}
+            className="pressable btn-secondary-hover inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--brand-primary)] bg-white px-4 text-xs font-semibold text-[var(--brand-primary)] disabled:opacity-60"
+          >
+            {isExporting ? <PremiumSpinner className="h-4 w-4" /> : <Download className="h-4 w-4" />}
+            {exportFromDate || exportToDate ? "Export Filtered CSV" : "Export Full Backup CSV"}
+          </button>
         </div>
-        <button
-          type="button"
-          disabled={isExporting}
-          onClick={() => void handleExportCSV()}
-          className="pressable inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-[var(--brand-primary)] bg-white px-4 text-xs font-semibold text-[var(--brand-primary)] disabled:opacity-60"
-        >
-          {isExporting ? <PremiumSpinner className="h-4 w-4" /> : <Download className="h-4 w-4" />}
-          Export Renewals CSV
-        </button>
+
+        <div className="flex flex-wrap items-end gap-2.5 border-t border-[var(--border-subtle)] pt-3">
+          <div>
+            <label
+              htmlFor="exp-from"
+              className="block text-[11px] font-semibold text-[var(--text-secondary)]"
+            >
+              Expiry From (optional)
+            </label>
+            <input
+              id="exp-from"
+              type="date"
+              value={exportFromDate}
+              onChange={(e) => setExportFromDate(e.target.value)}
+              className="tabular-figures mt-1 min-h-10 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 py-1 text-xs text-[var(--text-primary)]"
+            />
+          </div>
+          <div>
+            <label
+              htmlFor="exp-to"
+              className="block text-[11px] font-semibold text-[var(--text-secondary)]"
+            >
+              Expiry To (optional)
+            </label>
+            <input
+              id="exp-to"
+              type="date"
+              min={exportFromDate || undefined}
+              value={exportToDate}
+              onChange={(e) => setExportToDate(e.target.value)}
+              className="tabular-figures mt-1 min-h-10 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 py-1 text-xs text-[var(--text-primary)]"
+            />
+          </div>
+          {exportFromDate || exportToDate ? (
+            <button
+              type="button"
+              onClick={() => {
+                setExportFromDate("");
+                setExportToDate("");
+              }}
+              className="pressable btn-ghost-hover min-h-10 rounded-lg px-2.5 text-xs font-semibold text-[var(--text-secondary)]"
+            >
+              Clear dates
+            </button>
+          ) : null}
+        </div>
       </section>
     </div>
   );

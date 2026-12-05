@@ -1,8 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ChevronRight,
   FilePlus2,
@@ -21,8 +21,10 @@ import { HumanAvatar } from "@/components/HumanAvatar";
 import { IndianNumberPlate } from "@/components/IndianNumberPlate";
 import { ClientsListSkeleton, PremiumSpinner } from "@/components/LoadingPrimitives";
 import { ModalDialog } from "@/components/ModalDialog";
+import { PaginationBar } from "@/components/PaginationBar";
 import { VehicleIcon } from "@/components/VehicleIcon";
 import {
+  formatCompactCount,
   formatIndianDate,
   formatINR,
   INDIAN_MOBILE_INPUT_PROPS,
@@ -125,87 +127,139 @@ function getClientHealthBadge(client: ClientListItem): {
   };
 }
 
+const CLIENTS_PAGE_SIZE = 25;
+
+function parseSegmentParam(raw: string | null): ClientDirectorySegment {
+  if (raw === "action_needed" || raw === "fleet" || raw === "needs_setup") return raw;
+  return "all";
+}
+
+function parseSortParam(raw: string | null): ClientDirectorySort {
+  if (raw === "expiry_asc" || raw === "premium_desc" || raw === "name_asc") return raw;
+  return "recent";
+}
+
+function parsePageParam(raw: string | null): number {
+  const n = Number.parseInt(raw ?? "1", 10);
+  return Number.isFinite(n) && n >= 1 ? n : 1;
+}
+
 export default function ClientsPage() {
   return (
     <AppShell>
-      <ClientsDirectoryContent />
+      <Suspense fallback={<ClientsListSkeleton />}>
+        <ClientsDirectoryContent />
+      </Suspense>
     </AppShell>
   );
 }
 
 function ClientsDirectoryContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [items, setItems] = useState<ClientListItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [summary, setSummary] = useState<ClientDirectorySummary | null>(null);
-  const [hasMore, setHasMore] = useState(false);
 
-  const [searchQuery, setSearchQuery] = useState("");
-  const [activeSegment, setActiveSegment] = useState<ClientDirectorySegment>("all");
-  const [activeSort, setActiveSort] = useState<ClientDirectorySort>("recent");
+  const [searchQuery, setSearchQuery] = useState(() => searchParams.get("q") ?? "");
+  const [activeSegment, setActiveSegment] = useState<ClientDirectorySegment>(() =>
+    parseSegmentParam(searchParams.get("segment")),
+  );
+  const [activeSort, setActiveSort] = useState<ClientDirectorySort>(() =>
+    parseSortParam(searchParams.get("sort")),
+  );
+  const [page, setPage] = useState<number>(() => parsePageParam(searchParams.get("page")));
 
   const [isLoading, setIsLoading] = useState(true);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
+
+  const syncUrl = useCallback(
+    (next: {
+      q: string;
+      segment: ClientDirectorySegment;
+      sort: ClientDirectorySort;
+      page: number;
+    }) => {
+      const qs = new URLSearchParams();
+      if (next.q.trim()) qs.set("q", next.q.trim());
+      if (next.segment !== "all") qs.set("segment", next.segment);
+      if (next.sort !== "recent") qs.set("sort", next.sort);
+      if (next.page > 1) qs.set("page", String(next.page));
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      router.replace(`/clients${suffix}`, { scroll: false });
+    },
+    [router],
+  );
 
   const loadClients = useCallback(
     async (
       search: string,
       segment: ClientDirectorySegment,
       sort: ClientDirectorySort,
+      pageNum: number,
+      signal?: AbortSignal,
     ) => {
       setIsLoading(true);
       try {
-        const res = await listClients({
-          search: search.trim() || undefined,
-          segment,
-          sort,
-          limit: 25,
-          offset: 0,
-        });
+        const res = await listClients(
+          {
+            search: search.trim() || undefined,
+            segment,
+            sort,
+            limit: CLIENTS_PAGE_SIZE,
+            offset: (pageNum - 1) * CLIENTS_PAGE_SIZE,
+          },
+          signal,
+        );
+        if (signal?.aborted) return;
         setItems(res.items);
         setTotalCount(res.totalCount);
-        setHasMore(res.hasMore);
         if (res.summary) {
           setSummary(res.summary);
         }
       } catch (err) {
+        if (signal?.aborted) return;
         toast.error(err instanceof Error ? err.message : "Failed to load clients");
       } finally {
-        setIsLoading(false);
+        if (!signal?.aborted) {
+          setIsLoading(false);
+        }
       }
     },
     [],
   );
 
   useEffect(() => {
+    const controller = new AbortController();
     const timer = window.setTimeout(() => {
-      void loadClients(searchQuery, activeSegment, activeSort);
+      syncUrl({ q: searchQuery, segment: activeSegment, sort: activeSort, page });
+      void loadClients(searchQuery, activeSegment, activeSort, page, controller.signal);
     }, 180);
-    return () => window.clearTimeout(timer);
-  }, [loadClients, searchQuery, activeSegment, activeSort]);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [loadClients, syncUrl, searchQuery, activeSegment, activeSort, page]);
 
-  const handleLoadMore = async () => {
-    if (isLoadingMore || !hasMore) return;
-    setIsLoadingMore(true);
-    try {
-      const res = await listClients({
-        search: searchQuery.trim() || undefined,
-        segment: activeSegment,
-        sort: activeSort,
-        limit: 25,
-        offset: items.length,
-      });
-      setItems((prev) => [...prev, ...res.items]);
-      setTotalCount(res.totalCount);
-      setHasMore(res.hasMore);
-      if (res.summary) {
-        setSummary(res.summary);
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to load more clients");
-    } finally {
-      setIsLoadingMore(false);
+  const handleSegmentChange = (next: ClientDirectorySegment) => {
+    setActiveSegment(next);
+    setPage(1);
+  };
+
+  const handleSortChange = (next: ClientDirectorySort) => {
+    setActiveSort(next);
+    setPage(1);
+  };
+
+  const handleSearchChange = (next: string) => {
+    setSearchQuery(next);
+    setPage(1);
+  };
+
+  const handlePageChange = (nextPage: number) => {
+    setPage(nextPage);
+    if (typeof window !== "undefined") {
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
 
@@ -228,7 +282,7 @@ function ClientsDirectoryContent() {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setActiveSegment("action_needed")}
+                  onClick={() => handleSegmentChange("action_needed")}
                   className="font-semibold text-[#dc2626] underline-offset-2 hover:underline"
                 >
                   {pluralize(actionNeededCount, "client needs", "clients need")} renewal action
@@ -250,51 +304,61 @@ function ClientsDirectoryContent() {
 
       {/* Unified Filter Tabs + Search & Sort Rail */}
       <div className="space-y-2.5 lg:flex lg:items-center lg:justify-between lg:gap-3 lg:space-y-0">
-        <div
-          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5"
-          role="tablist"
-          aria-label="Client directory filters"
-        >
-          {SEGMENT_TABS.map((tab) => {
-            const active = activeSegment === tab.key;
-            const count = summary ? summary[tab.countKey] : null;
-            const showUrgentDot = tab.key === "action_needed" && (count ?? 0) > 0;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setActiveSegment(tab.key)}
-                className={`pressable inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-semibold ${
-                  active
-                    ? "border-emerald-200 bg-[#ecfdf5] text-[#047857]"
-                    : "btn-secondary-hover border-[var(--border-subtle)] bg-white text-[var(--text-secondary)]"
-                }`}
-              >
-                {showUrgentDot ? (
-                  <span
-                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#dc2626]"
-                    aria-hidden="true"
-                  />
-                ) : null}
-                <span>{tab.label}</span>
-                {count !== null ? (
-                  <span
-                    className={`tabular-figures rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
-                      active
-                        ? "bg-emerald-100/80 text-[#047857]"
-                        : showUrgentDot
-                          ? "bg-[#fef2f2] text-[#dc2626]"
-                          : "bg-slate-100 text-slate-600"
-                    }`}
-                  >
-                    {new Intl.NumberFormat("en-IN").format(count)}
-                  </span>
-                ) : null}
-              </button>
-            );
-          })}
+        <div className="relative min-w-0">
+          <div
+            className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5 pr-6 sm:pr-0"
+            role="tablist"
+            aria-label="Client directory filters"
+          >
+            {SEGMENT_TABS.map((tab) => {
+              const active = activeSegment === tab.key;
+              const count = summary ? summary[tab.countKey] : null;
+              const showUrgentDot = tab.key === "action_needed" && (count ?? 0) > 0;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => handleSegmentChange(tab.key)}
+                  className={`pressable inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-semibold ${
+                    active
+                      ? "border-emerald-200 bg-[#ecfdf5] text-[#047857]"
+                      : "btn-secondary-hover border-[var(--border-subtle)] bg-white text-[var(--text-secondary)]"
+                  }`}
+                >
+                  {showUrgentDot ? (
+                    <span
+                      className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#dc2626]"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  <span>{tab.label}</span>
+                  {count !== null ? (
+                    <span
+                      title={new Intl.NumberFormat("en-IN").format(count)}
+                      className={`tabular-figures rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
+                        active
+                          ? "bg-emerald-100/80 text-[#047857]"
+                          : showUrgentDot
+                            ? "bg-[#fef2f2] text-[#dc2626]"
+                            : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      <span className="sm:hidden">{formatCompactCount(count)}</span>
+                      <span className="hidden sm:inline">
+                        {new Intl.NumberFormat("en-IN").format(count)}
+                      </span>
+                    </span>
+                  ) : null}
+                </button>
+              );
+            })}
+          </div>
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-[var(--surface-canvas)] to-transparent sm:hidden"
+          />
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center lg:justify-end">
@@ -307,10 +371,10 @@ function ClientsDirectoryContent() {
               type="search"
               enterKeyHint="search"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => handleSearchChange(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Escape" && searchQuery) {
-                  setSearchQuery("");
+                  handleSearchChange("");
                 }
               }}
               placeholder="Search name, mobile, RC plate, vehicle…"
@@ -320,7 +384,7 @@ function ClientsDirectoryContent() {
             {searchQuery ? (
               <button
                 type="button"
-                onClick={() => setSearchQuery("")}
+                onClick={() => handleSearchChange("")}
                 aria-label="Clear client search"
                 className="btn-ghost-hover absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400"
               >
@@ -332,7 +396,7 @@ function ClientsDirectoryContent() {
           <SelectField
             ariaLabel="Sort clients"
             value={activeSort}
-            onChange={(val) => setActiveSort(val as ClientDirectorySort)}
+            onChange={(val) => handleSortChange(val as ClientDirectorySort)}
             options={SORT_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
             menuMinWidth={184}
             className="min-h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-white px-3 font-medium text-[var(--text-primary)] sm:w-44"
@@ -347,8 +411,8 @@ function ClientsDirectoryContent() {
         <EmptyClientsPanel
           searchQuery={searchQuery}
           activeSegment={activeSegment}
-          onClearSearch={() => setSearchQuery("")}
-          onResetSegment={() => setActiveSegment("all")}
+          onClearSearch={() => handleSearchChange("")}
+          onResetSegment={() => handleSegmentChange("all")}
           onOpenAdd={() => setIsAddOpen(true)}
         />
       ) : (
@@ -547,23 +611,14 @@ function ClientsDirectoryContent() {
             })}
           </div>
 
-          <div className="flex flex-col items-center gap-2">
-            <p className="tabular-figures text-xs text-[var(--text-secondary)]">
-              Showing {new Intl.NumberFormat("en-IN").format(items.length)} of{" "}
-              {pluralize(totalCount, "client", "clients")}
-            </p>
-            {hasMore ? (
-              <button
-                type="button"
-                disabled={isLoadingMore}
-                onClick={() => void handleLoadMore()}
-                className="pressable btn-secondary-hover inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white text-xs font-semibold text-[var(--brand-primary)]"
-              >
-                {isLoadingMore ? <PremiumSpinner className="h-4 w-4" /> : null}
-                Load more clients
-              </button>
-            ) : null}
-          </div>
+          <PaginationBar
+            page={page}
+            pageSize={CLIENTS_PAGE_SIZE}
+            totalCount={totalCount}
+            isLoading={isLoading}
+            itemLabel={["client", "clients"]}
+            onPageChange={handlePageChange}
+          />
         </div>
       )}
 
@@ -577,7 +632,8 @@ function ClientsDirectoryContent() {
               onClick: () => router.push(`/clients/view?id=${encodeURIComponent(created.id)}`),
             },
           });
-          void loadClients(searchQuery, activeSegment, activeSort);
+          setPage(1);
+          void loadClients(searchQuery, activeSegment, activeSort, 1);
         }}
       />
     </div>

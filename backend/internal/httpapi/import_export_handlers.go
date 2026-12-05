@@ -1,13 +1,13 @@
 package httpapi
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"patrakosh/backend/internal/motor"
@@ -132,12 +132,52 @@ func (h *ImportExportHandler) handleCSVCommit(w http.ResponseWriter, r *http.Req
 
 func (h *ImportExportHandler) handleCSVExport(w http.ResponseWriter, r *http.Request) {
 	session, _ := SessionFromContext(r.Context())
+	q := r.URL.Query()
 
-	var buf bytes.Buffer
-	exportedCount, err := h.store.ExportRenewalsCSV(r.Context(), &buf)
+	var filter motor.ExportRenewalsFilter
+	if rawFrom := strings.TrimSpace(q.Get("fromDate")); rawFrom != "" {
+		parsed, err := motor.ParseISODate(rawFrom)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "fromDate must be YYYY-MM-DD")
+			return
+		}
+		filter.FromDate = &parsed
+	}
+	if rawTo := strings.TrimSpace(q.Get("toDate")); rawTo != "" {
+		parsed, err := motor.ParseISODate(rawTo)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "toDate must be YYYY-MM-DD")
+			return
+		}
+		filter.ToDate = &parsed
+	}
+	if filter.FromDate != nil && filter.ToDate != nil && filter.ToDate.Before(*filter.FromDate) {
+		writeError(w, http.StatusBadRequest, "toDate cannot be earlier than fromDate")
+		return
+	}
+	if status := strings.ToUpper(strings.TrimSpace(q.Get("status"))); status != "" {
+		if !motor.IsValidRenewalStatus(status) {
+			writeError(w, http.StatusBadRequest, "invalid status filter")
+			return
+		}
+		filter.Status = status
+	}
+
+	// Disable the global 30s WriteTimeout for streaming multi-lakh CSV backups.
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+
+	todayStr := motor.FormatISODate(motor.TodayIST(h.nowFunc()))
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="patrakosh-renewals-%s.csv"`, todayStr))
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+
+	exportedCount, err := h.store.ExportRenewalsCSV(r.Context(), w, filter, func() {
+		_ = rc.Flush()
+	})
 	if err != nil {
-		h.logger.Error("csv export failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to export renewals CSV")
+		h.logger.Error("csv export streaming interrupted", "exportedCount", exportedCount, "error", err)
 		return
 	}
 
@@ -148,16 +188,15 @@ func (h *ImportExportHandler) handleCSVExport(w http.ResponseWriter, r *http.Req
 			"CSV_EXPORTED",
 			"export",
 			nil,
-			map[string]any{"exportedCount": exportedCount},
+			map[string]any{
+				"exportedCount": exportedCount,
+				"fromDate":      strings.TrimSpace(q.Get("fromDate")),
+				"toDate":        strings.TrimSpace(q.Get("toDate")),
+				"status":        filter.Status,
+			},
 			extractClientIP(r),
 		)
 	}
-
-	todayStr := motor.FormatISODate(motor.TodayIST(h.nowFunc()))
-	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="patrakosh-renewals-%s.csv"`, todayStr))
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(buf.Bytes())
 }
 
 // readCSVPayload supports JSON { "csvContent": "..." } capped at 2 MiB + JSON overhead.

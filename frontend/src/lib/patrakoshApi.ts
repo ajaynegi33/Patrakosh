@@ -336,14 +336,37 @@ export function searchOmnibox(
   });
 }
 
-export function listClients(params: {
-  search?: string;
-  subAgent?: string;
-  segment?: ClientDirectorySegment;
-  sort?: ClientDirectorySort;
-  limit?: number;
-  offset?: number;
-}): Promise<PaginatedResult<ClientListItem> & { summary?: ClientDirectorySummary }> {
+export interface ClientQuickMatch {
+  id: string;
+  fullName: string;
+  mobileNumber: string;
+  city: string;
+  subAgentName: string;
+  vehicleCount: number;
+}
+
+export function searchClientsQuick(
+  query: string,
+  limit = 20,
+  signal?: AbortSignal,
+): Promise<{ items: ClientQuickMatch[]; totalCount: number; limit: number }> {
+  const qs = new URLSearchParams();
+  qs.set("q", query);
+  qs.set("limit", String(limit));
+  return apiRequest(`/api/v1/clients/quick?${qs.toString()}`, { method: "GET", signal });
+}
+
+export function listClients(
+  params: {
+    search?: string;
+    subAgent?: string;
+    segment?: ClientDirectorySegment;
+    sort?: ClientDirectorySort;
+    limit?: number;
+    offset?: number;
+  },
+  signal?: AbortSignal,
+): Promise<PaginatedResult<ClientListItem> & { summary?: ClientDirectorySummary }> {
   const qs = new URLSearchParams();
   if (params.search) qs.set("search", params.search);
   if (params.subAgent) qs.set("subAgent", params.subAgent);
@@ -351,7 +374,7 @@ export function listClients(params: {
   if (params.sort && params.sort !== "recent") qs.set("sort", params.sort);
   if (params.limit) qs.set("limit", String(params.limit));
   if (params.offset) qs.set("offset", String(params.offset));
-  return apiRequest(`/api/v1/clients?${qs.toString()}`, { method: "GET" });
+  return apiRequest(`/api/v1/clients?${qs.toString()}`, { method: "GET", signal });
 }
 
 export function createClient(payload: {
@@ -443,24 +466,33 @@ export function deleteVehicle(vehicleId: string): Promise<void> {
   return apiRequest(`/api/v1/vehicles/${vehicleId}`, { method: "DELETE" });
 }
 
-export function listRenewals(params: {
-  window?: string;
-  category?: string;
-  insurer?: string;
-  status?: string;
-  search?: string;
-  limit?: number;
-  offset?: number;
-}): Promise<PaginatedResult<RenewalQueueItem>> {
+export function listRenewals(
+  params: {
+    window?: string;
+    category?: string;
+    insurer?: string;
+    subAgent?: string;
+    status?: string;
+    search?: string;
+    fromDate?: string;
+    toDate?: string;
+    limit?: number;
+    offset?: number;
+  },
+  signal?: AbortSignal,
+): Promise<PaginatedResult<RenewalQueueItem>> {
   const qs = new URLSearchParams();
   if (params.window && params.window !== "all") qs.set("window", params.window);
   if (params.category) qs.set("category", params.category);
   if (params.insurer) qs.set("insurer", params.insurer);
+  if (params.subAgent) qs.set("subAgent", params.subAgent);
   if (params.status) qs.set("status", params.status);
   if (params.search) qs.set("search", params.search);
+  if (params.fromDate) qs.set("fromDate", params.fromDate);
+  if (params.toDate) qs.set("toDate", params.toDate);
   if (params.limit) qs.set("limit", String(params.limit));
   if (params.offset) qs.set("offset", String(params.offset));
-  return apiRequest(`/api/v1/policies/renewals?${qs.toString()}`, { method: "GET" });
+  return apiRequest(`/api/v1/policies/renewals?${qs.toString()}`, { method: "GET", signal });
 }
 
 export interface PolicyAddonSuggestions {
@@ -468,11 +500,14 @@ export interface PolicyAddonSuggestions {
   agencyAddons: string[];
 }
 
-export function listPolicyAddonSuggestions(insurer?: string): Promise<PolicyAddonSuggestions> {
+export function listPolicyAddonSuggestions(
+  insurer?: string,
+  signal?: AbortSignal,
+): Promise<PolicyAddonSuggestions> {
   const qs = new URLSearchParams();
   if (insurer?.trim()) qs.set("insurer", insurer.trim());
   const suffix = qs.toString() ? `?${qs.toString()}` : "";
-  return apiRequest(`/api/v1/policies/addons${suffix}`, { method: "GET" });
+  return apiRequest(`/api/v1/policies/addons${suffix}`, { method: "GET", signal });
 }
 
 export function createPolicy(payload: {
@@ -576,16 +611,19 @@ export function deletePolicy(policyId: string): Promise<void> {
 
 // --- Hardened Cloudflare R2 Document Vault ---
 
-export function listDocuments(params: {
-  clientId?: string;
-  vehicleId?: string;
-  policyId?: string;
-}): Promise<{ documents: VaultDocument[] }> {
+export function listDocuments(
+  params: {
+    clientId?: string;
+    vehicleId?: string;
+    policyId?: string;
+  },
+  signal?: AbortSignal,
+): Promise<{ documents: VaultDocument[] }> {
   const qs = new URLSearchParams();
   if (params.clientId) qs.set("clientId", params.clientId);
   if (params.vehicleId) qs.set("vehicleId", params.vehicleId);
   if (params.policyId) qs.set("policyId", params.policyId);
-  return apiRequest(`/api/v1/documents?${qs.toString()}`, { method: "GET" });
+  return apiRequest(`/api/v1/documents?${qs.toString()}`, { method: "GET", signal });
 }
 
 export function presignDocumentUpload(payload: {
@@ -713,13 +751,23 @@ export function commitCSVImport(csvContent: string): Promise<CSVImportCommitResu
   });
 }
 
-export async function downloadRenewalsCSV(): Promise<void> {
+export async function downloadRenewalsCSV(params?: {
+  fromDate?: string;
+  toDate?: string;
+  status?: RenewalStatus | "";
+}): Promise<void> {
   const apiBase = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8080").replace(
     /\/+$/,
     "",
   );
+  const qs = new URLSearchParams();
+  if (params?.fromDate) qs.set("fromDate", params.fromDate);
+  if (params?.toDate) qs.set("toDate", params.toDate);
+  if (params?.status) qs.set("status", params.status);
+  const suffix = qs.toString() ? `?${qs.toString()}` : "";
+
   const token = readStoredBearerToken();
-  const response = await fetch(`${apiBase}/api/v1/export/renewals.csv`, {
+  const response = await fetch(`${apiBase}/api/v1/export/renewals.csv${suffix}`, {
     method: "GET",
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
@@ -728,7 +776,14 @@ export async function downloadRenewalsCSV(): Promise<void> {
       window.localStorage.removeItem(SESSION_STORAGE_KEY);
       window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
     }
-    throw new Error(`Export failed with status ${response.status}`);
+    let message = `Export failed with status ${response.status}`;
+    try {
+      const payload = (await response.json()) as { error?: string };
+      if (payload.error) message = payload.error;
+    } catch {
+      // Ignore non-JSON error body.
+    }
+    throw new Error(message);
   }
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);

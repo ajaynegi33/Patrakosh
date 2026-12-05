@@ -27,6 +27,7 @@ import {
 } from "@/components/LoadingPrimitives";
 import { ConfirmDialog, ModalDialog } from "@/components/ModalDialog";
 import { IndianNumberPlate } from "@/components/IndianNumberPlate";
+import { PaginationBar } from "@/components/PaginationBar";
 import { PolicyAddonPicker } from "@/components/PolicyAddonPicker";
 import { VehicleIcon } from "@/components/VehicleIcon";
 import { VehicleSubtypePreview } from "@/components/VehicleSubtypePreview";
@@ -189,6 +190,8 @@ function ClientDetailViewContent() {
     null,
   );
   const [isDeletingVehicle, setIsDeletingVehicle] = useState(false);
+  const [vehicleFilter, setVehicleFilter] = useState("");
+  const [vehiclePage, setVehiclePage] = useState(1);
 
   const loadDetail = useCallback(
     async (options?: { silent?: boolean }) => {
@@ -413,9 +416,61 @@ function ClientDetailViewContent() {
               Add a 2W, Private Car, or Commercial vehicle above to start issuing policies.
             </p>
           </div>
-        ) : (
-          <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
-            {client.vehicles.map((vehicle) => {
+        ) : (() => {
+          const VEHICLES_PAGE_SIZE = 12;
+          const q = vehicleFilter.trim().toLowerCase();
+          const filteredVehicles = q
+            ? client.vehicles.filter(
+                (v) =>
+                  v.registrationNumber.toLowerCase().includes(q.replace(/\s+/g, "")) ||
+                  v.makeAndModel.toLowerCase().includes(q) ||
+                  v.vehicleCategory.toLowerCase().includes(q),
+              )
+            : client.vehicles;
+          const totalVehiclePages = Math.max(1, Math.ceil(filteredVehicles.length / VEHICLES_PAGE_SIZE));
+          const safeVehiclePage = Math.min(vehiclePage, totalVehiclePages);
+          const visibleVehicles = filteredVehicles.slice(
+            (safeVehiclePage - 1) * VEHICLES_PAGE_SIZE,
+            safeVehiclePage * VEHICLES_PAGE_SIZE,
+          );
+
+          return (
+            <div className="mt-3 space-y-3">
+              {client.vehicles.length > VEHICLES_PAGE_SIZE ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <input
+                    type="search"
+                    value={vehicleFilter}
+                    onChange={(e) => {
+                      setVehicleFilter(e.target.value);
+                      setVehiclePage(1);
+                    }}
+                    placeholder={`Filter ${client.vehicles.length} vehicles by RC plate or model…`}
+                    aria-label="Filter client vehicles"
+                    className="min-h-10 w-full rounded-xl border border-[var(--border-subtle)] bg-white px-3 py-1.5 text-xs text-[var(--text-primary)] placeholder:text-slate-400 sm:max-w-xs"
+                  />
+                  {vehicleFilter ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVehicleFilter("");
+                        setVehiclePage(1);
+                      }}
+                      className="pressable btn-ghost-hover min-h-9 rounded-lg px-2.5 text-xs font-semibold text-[var(--text-secondary)]"
+                    >
+                      Clear filter
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {visibleVehicles.length === 0 ? (
+                <p className="py-6 text-center text-xs text-[var(--text-secondary)]">
+                  No vehicles match &ldquo;{vehicleFilter.trim()}&rdquo;.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                  {visibleVehicles.map((vehicle) => {
               const latestBadge = vehicle.latestPolicy
                 ? getPolicyStatusBadge(vehicle.latestPolicy)
                 : null;
@@ -574,8 +629,21 @@ function ClientDetailViewContent() {
                 </article>
               );
             })}
-          </div>
-        )}
+                </div>
+              )}
+
+              {filteredVehicles.length > VEHICLES_PAGE_SIZE ? (
+                <PaginationBar
+                  page={safeVehiclePage}
+                  pageSize={VEHICLES_PAGE_SIZE}
+                  totalCount={filteredVehicles.length}
+                  itemLabel={["vehicle", "vehicles"]}
+                  onPageChange={setVehiclePage}
+                />
+              ) : null}
+            </div>
+          );
+        })()}
       </section>
 
       {/* Private Cloudflare R2 Document Vault */}

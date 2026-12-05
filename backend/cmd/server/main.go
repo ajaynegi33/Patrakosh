@@ -79,15 +79,20 @@ func main() {
 	authStore := auth.NewStore(pool)
 	httpapi.SetTrustedProxyHeader(cfg.TrustedProxyHeader)
 
-	// Background daily cleanup of sessions expired or revoked >30 days ago.
+	// Background daily cleanup of stale sessions (>30 days) and old audit logs (>365 days).
 	go func() {
 		prune := func() {
-			pruneCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+			pruneCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 			defer cancel()
 			if deleted, pruneErr := authStore.PruneExpiredSessions(pruneCtx); pruneErr != nil {
 				logger.Warn("session prune failed", "error", pruneErr)
 			} else if deleted > 0 {
 				logger.Info("pruned expired sessions", "deleted", deleted)
+			}
+			if deletedLogs, logErr := authStore.PruneOldAuditLogs(pruneCtx, 365); logErr != nil {
+				logger.Warn("audit log prune failed", "error", logErr)
+			} else if deletedLogs > 0 {
+				logger.Info("pruned old audit logs", "deleted", deletedLogs)
 			}
 		}
 		prune()

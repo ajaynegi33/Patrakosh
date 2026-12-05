@@ -448,11 +448,18 @@ func (s *Store) CommitCSVImport(
 	}
 
 	result.ErrorCount = len(result.RowErrors)
+	s.InvalidateSummaryCaches()
 	return result, nil
 }
 
-// ExportRenewalsCSV writes all active/renewable motor policies to w as Excel-compatible UTF-8 CSV.
-func (s *Store) ExportRenewalsCSV(ctx context.Context, w io.Writer) (int, error) {
+// ExportRenewalsCSV streams matching motor policies to w as Excel-compatible UTF-8 CSV
+// without buffering the entire archive in memory or silently truncating at 10,000 rows.
+func (s *Store) ExportRenewalsCSV(
+	ctx context.Context,
+	w io.Writer,
+	filter ExportRenewalsFilter,
+	flush func(),
+) (int, error) {
 	// Write UTF-8 BOM so Microsoft Excel opens Indian/Devanagari names cleanly without garbling.
 	if _, err := io.WriteString(w, "\uFEFF"); err != nil {
 		return 0, err
@@ -487,7 +494,22 @@ func (s *Store) ExportRenewalsCSV(ctx context.Context, w io.Writer) (int, error)
 		return 0, err
 	}
 
-	const exportSQL = `
+	whereClauses := []string{"1=1"}
+	args := make([]any, 0, 3)
+	if filter.FromDate != nil {
+		args = append(args, *filter.FromDate)
+		whereClauses = append(whereClauses, fmt.Sprintf("p.policy_expiry_date >= $%d::date", len(args)))
+	}
+	if filter.ToDate != nil {
+		args = append(args, *filter.ToDate)
+		whereClauses = append(whereClauses, fmt.Sprintf("p.policy_expiry_date <= $%d::date", len(args)))
+	}
+	if status := strings.ToUpper(strings.TrimSpace(filter.Status)); status != "" {
+		args = append(args, status)
+		whereClauses = append(whereClauses, fmt.Sprintf("p.renewal_status = $%d", len(args)))
+	}
+
+	exportSQL := fmt.Sprintf(`
 		SELECT
 			c.full_name, c.mobile_number, COALESCE(c.whatsapp_number, ''), c.city, c.sub_agent_name,
 			v.registration_number, v.vehicle_category, v.make_and_model, v.fuel_type,
@@ -500,11 +522,11 @@ func (s *Store) ExportRenewalsCSV(ctx context.Context, w io.Writer) (int, error)
 		FROM policies p
 		INNER JOIN vehicles v ON v.id = p.vehicle_id
 		INNER JOIN clients c ON c.id = v.client_id
-		ORDER BY p.policy_expiry_date ASC
-		LIMIT 10000
-	`
+		WHERE %s
+		ORDER BY p.policy_expiry_date ASC, p.id ASC
+	`, strings.Join(whereClauses, " AND "))
 
-	rows, err := s.pool.Query(ctx, exportSQL)
+	rows, err := s.pool.Query(ctx, exportSQL, args...)
 	if err != nil {
 		return 0, fmt.Errorf("export renewals query: %w", err)
 	}
@@ -566,12 +588,24 @@ func (s *Store) ExportRenewalsCSV(ctx context.Context, w io.Writer) (int, error)
 			return exportedCount, err
 		}
 		exportedCount++
+		if exportedCount%500 == 0 {
+			writer.Flush()
+			if err := writer.Error(); err != nil {
+				return exportedCount, err
+			}
+			if flush != nil {
+				flush()
+			}
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return exportedCount, err
 	}
 
 	writer.Flush()
+	if flush != nil {
+		flush()
+	}
 	return exportedCount, writer.Error()
 }
 

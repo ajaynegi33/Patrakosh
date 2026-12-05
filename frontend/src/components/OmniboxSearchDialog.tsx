@@ -167,8 +167,8 @@ export function OmniboxSearchDialog({ isOpen, onClose }: OmniboxSearchDialogProp
       <div className="max-h-80 overflow-y-auto p-2">
         {query.trim().length < 2 ? (
           <p className="px-3 py-6 text-center text-xs text-slate-500">
-            Type at least 2 characters — e.g. <span className="font-mono font-semibold">MH12</span>,
-            mobile digits, or client name.
+            Type an RC prefix (<span className="font-mono font-semibold">DL10</span>), mobile
+            digits, client name, or policy number (3+ chars for partial match).
           </p>
         ) : matches.length === 0 && !isSearching ? (
           <p className="px-3 py-6 text-center text-xs text-slate-500">

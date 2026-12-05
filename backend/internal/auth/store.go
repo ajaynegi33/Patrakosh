@@ -410,6 +410,23 @@ func (s *Store) PruneExpiredSessions(ctx context.Context) (int64, error) {
 	return tag.RowsAffected(), nil
 }
 
+// PruneOldAuditLogs deletes audit trail rows older than retentionDays (e.g. 365) so audit_logs never grows unbounded.
+func (s *Store) PruneOldAuditLogs(ctx context.Context, retentionDays int) (int64, error) {
+	if retentionDays < 30 {
+		retentionDays = 30
+	}
+	tag, err := s.pool.Exec(
+		ctx,
+		`DELETE FROM audit_logs
+		 WHERE created_at < NOW() - ($1 * INTERVAL '1 day')`,
+		retentionDays,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("prune old audit logs: %w", err)
+	}
+	return tag.RowsAffected(), nil
+}
+
 // WriteAuditLog records a security-relevant event in audit_logs.
 func (s *Store) WriteAuditLog(
 	ctx context.Context,

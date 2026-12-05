@@ -59,6 +59,7 @@ func (h *MotorHandler) RegisterRoutes(mux *http.ServeMux) {
 
 	// Clients
 	mux.Handle("GET /api/v1/clients", requireAuth(http.HandlerFunc(h.handleListClients)))
+	mux.Handle("GET /api/v1/clients/quick", requireAuth(http.HandlerFunc(h.handleSearchClientsQuick)))
 	mux.Handle("POST /api/v1/clients", requireAuth(http.HandlerFunc(h.handleCreateClient)))
 	mux.Handle("GET /api/v1/clients/{id}", requireAuth(http.HandlerFunc(h.handleGetClientDetail)))
 	mux.Handle("PATCH /api/v1/clients/{id}", requireAuth(http.HandlerFunc(h.handleUpdateClient)))
@@ -135,6 +136,31 @@ func (h *MotorHandler) handleListClients(w http.ResponseWriter, r *http.Request)
 		"limit":      limit,
 		"offset":     offset,
 		"hasMore":    offset+len(items) < totalCount,
+	})
+}
+
+func (h *MotorHandler) handleSearchClientsQuick(w http.ResponseWriter, r *http.Request) {
+	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	if len([]rune(query)) > 80 {
+		query = string([]rune(query)[:80])
+	}
+	limit := 20
+	if rawLimit := strings.TrimSpace(r.URL.Query().Get("limit")); rawLimit != "" {
+		if parsed, err := strconv.Atoi(rawLimit); err == nil && parsed >= 1 && parsed <= 50 {
+			limit = parsed
+		}
+	}
+
+	items, totalCount, err := h.store.SearchClientsQuick(r.Context(), query, limit)
+	if err != nil {
+		h.logger.Error("quick client search failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "failed to search clients")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"items":      items,
+		"totalCount": totalCount,
+		"limit":      limit,
 	})
 }
 
@@ -616,6 +642,28 @@ func (h *MotorHandler) handleListRenewals(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	var fromDate, toDate *time.Time
+	if rawFrom := strings.TrimSpace(q.Get("fromDate")); rawFrom != "" {
+		parsed, err := motor.ParseISODate(rawFrom)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "fromDate must be YYYY-MM-DD")
+			return
+		}
+		fromDate = &parsed
+	}
+	if rawTo := strings.TrimSpace(q.Get("toDate")); rawTo != "" {
+		parsed, err := motor.ParseISODate(rawTo)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "toDate must be YYYY-MM-DD")
+			return
+		}
+		toDate = &parsed
+	}
+	if fromDate != nil && toDate != nil && toDate.Before(*fromDate) {
+		writeError(w, http.StatusBadRequest, "toDate cannot be earlier than fromDate")
+		return
+	}
+
 	filter := motor.RenewalFilter{
 		Window:   window,
 		Category: category,
@@ -623,6 +671,8 @@ func (h *MotorHandler) handleListRenewals(w http.ResponseWriter, r *http.Request
 		Status:   status,
 		SubAgent: strings.TrimSpace(q.Get("subAgent")),
 		Search:   strings.TrimSpace(q.Get("search")),
+		FromDate: fromDate,
+		ToDate:   toDate,
 		Limit:    limit,
 		Offset:   offset,
 	}

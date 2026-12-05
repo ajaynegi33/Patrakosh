@@ -16,6 +16,7 @@ import { SelectField } from "@/components/Dropdown";
 import { IndianNumberPlate } from "@/components/IndianNumberPlate";
 import { DocumentListSkeleton, PremiumSpinner } from "@/components/LoadingPrimitives";
 import { ConfirmDialog } from "@/components/ModalDialog";
+import { PaginationBar } from "@/components/PaginationBar";
 import { useAuth } from "@/lib/authSession";
 import { formatCompactBytes, prepareDocumentForUpload } from "@/lib/documentCompression";
 import {
@@ -73,6 +74,20 @@ export function DocumentVaultPanel({
   const [isUploading, setIsUploading] = useState(false);
   const [docPendingDelete, setDocPendingDelete] = useState<VaultDocument | null>(null);
   const [isDeletingDoc, setIsDeletingDoc] = useState(false);
+  const [docTypeFilter, setDocTypeFilter] = useState<string>("");
+  const [docPage, setDocPage] = useState(1);
+
+  const DOCS_PAGE_SIZE = 20;
+  const filteredDocs = docTypeFilter
+    ? documents.filter((d) => d.documentType === docTypeFilter)
+    : documents;
+  const totalDocPages = Math.max(1, Math.ceil(filteredDocs.length / DOCS_PAGE_SIZE));
+  const safeDocPage = Math.min(docPage, totalDocPages);
+  const visibleDocs = filteredDocs.slice(
+    (safeDocPage - 1) * DOCS_PAGE_SIZE,
+    safeDocPage * DOCS_PAGE_SIZE,
+  );
+  const distinctDocTypes = Array.from(new Set(documents.map((d) => d.documentType)));
 
   const availableDocTypes = getAvailableDocumentTypes(vehicles, vehicleId);
   const effectiveDocType: DocumentType = availableDocTypes.some((o) => o.value === documentType)
@@ -377,8 +392,45 @@ export function DocumentVaultPanel({
             </p>
           </div>
         ) : (
-          <ul className="divide-y divide-[var(--border-subtle)]">
-            {documents.map((doc) => {
+          <div className="space-y-3">
+            {documents.length > DOCS_PAGE_SIZE ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDocTypeFilter("");
+                    setDocPage(1);
+                  }}
+                  className={`pressable rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                    docTypeFilter === ""
+                      ? "border-emerald-200 bg-[#ecfdf5] text-[#047857]"
+                      : "btn-secondary-hover border-[var(--border-subtle)] bg-white text-[var(--text-secondary)]"
+                  }`}
+                >
+                  All ({documents.length})
+                </button>
+                {distinctDocTypes.map((dt) => (
+                  <button
+                    key={dt}
+                    type="button"
+                    onClick={() => {
+                      setDocTypeFilter(dt);
+                      setDocPage(1);
+                    }}
+                    className={`pressable rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                      docTypeFilter === dt
+                        ? "border-emerald-200 bg-[#ecfdf5] text-[#047857]"
+                        : "btn-secondary-hover border-[var(--border-subtle)] bg-white text-[var(--text-secondary)]"
+                    }`}
+                  >
+                    {dt.replace(/_/g, " ")}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            <ul className="divide-y divide-[var(--border-subtle)]">
+              {visibleDocs.map((doc) => {
               const isPDF = doc.mimeType === "application/pdf";
               const isClientKyc = getDocumentScope(doc.documentType) === "CLIENT_KYC";
               return (
@@ -467,7 +519,18 @@ export function DocumentVaultPanel({
                 </li>
               );
             })}
-          </ul>
+            </ul>
+
+            {filteredDocs.length > DOCS_PAGE_SIZE ? (
+              <PaginationBar
+                page={safeDocPage}
+                pageSize={DOCS_PAGE_SIZE}
+                totalCount={filteredDocs.length}
+                itemLabel={["document", "documents"]}
+                onPageChange={setDocPage}
+              />
+            ) : null}
+          </div>
         )}
       </div>
 

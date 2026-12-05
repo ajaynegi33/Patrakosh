@@ -329,3 +329,27 @@ func TestNormalizeAddons(t *testing.T) {
 		t.Fatalf("expected error for >20 addons")
 	}
 }
+
+func TestStoreSummaryCacheInvalidation(t *testing.T) {
+	st := NewStore(nil)
+	st.cacheMu.Lock()
+	st.dashboardMemo = &cachedDashboardEntry{
+		dayKey:    "2026-12-05",
+		summary:   DashboardSummary{TotalClients: 100000},
+		expiresAt: time.Now().Add(time.Minute),
+	}
+	st.clientMemo = &cachedClientSummaryEntry{
+		dayKey:    "2026-12-05",
+		summary:   ClientDirectorySummary{TotalClients: 100000},
+		expiresAt: time.Now().Add(time.Minute),
+	}
+	st.cacheMu.Unlock()
+
+	st.InvalidateSummaryCaches()
+
+	st.cacheMu.RLock()
+	defer st.cacheMu.RUnlock()
+	if st.dashboardMemo != nil || st.clientMemo != nil {
+		t.Fatalf("expected InvalidateSummaryCaches to clear both dashboard and client memos")
+	}
+}

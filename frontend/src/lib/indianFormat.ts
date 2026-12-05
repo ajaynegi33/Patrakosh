@@ -65,6 +65,51 @@ export function formatINR(amount: number, showDecimals = false): string {
 }
 
 /**
+ * Formats large INR summary totals in Indian compact notation (₹18.75 Cr, ₹42.6 L)
+ * so KPI cards never silently clip trailing digits at 1-lakh scale.
+ * Values below ₹1,00,000 render as exact whole rupees.
+ */
+export function formatINRCompact(amount: number): string {
+  if (!Number.isFinite(amount)) {
+    return "₹0";
+  }
+  const abs = Math.abs(amount);
+  const sign = amount < 0 ? "-" : "";
+  if (abs >= 1_00_00_000) {
+    const crores = abs / 1_00_00_000;
+    const formatted = crores >= 100 ? crores.toFixed(1) : crores.toFixed(2);
+    return `${sign}₹${formatted.replace(/\.0+$/, "").replace(/(\.\d*[1-9])0+$/, "$1")} Cr`;
+  }
+  if (abs >= 1_00_000) {
+    const lakhs = abs / 1_00_000;
+    const formatted = lakhs >= 100 ? lakhs.toFixed(1) : lakhs.toFixed(2);
+    return `${sign}₹${formatted.replace(/\.0+$/, "").replace(/(\.\d*[1-9])0+$/, "$1")} L`;
+  }
+  return formatINR(amount);
+}
+
+/**
+ * Formats large integer counts compactly in Indian units (1.0L, 24.9K) for narrow mobile pill badges.
+ */
+export function formatCompactCount(count: number): string {
+  if (!Number.isFinite(count)) {
+    return "0";
+  }
+  const abs = Math.abs(count);
+  const sign = count < 0 ? "-" : "";
+  if (abs >= 1_00_00_000) {
+    return `${sign}${(abs / 1_00_00_000).toFixed(1).replace(/\.0$/, "")}Cr`;
+  }
+  if (abs >= 1_00_000) {
+    return `${sign}${(abs / 1_00_000).toFixed(1).replace(/\.0$/, "")}L`;
+  }
+  if (abs >= 10_000) {
+    return `${sign}${(abs / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+  }
+  return new Intl.NumberFormat("en-IN").format(count);
+}
+
+/**
  * Formats an ISO YYYY-MM-DD date string as "05 Dec 2026".
  */
 export function formatIndianDate(isoDate?: string | null): string {
