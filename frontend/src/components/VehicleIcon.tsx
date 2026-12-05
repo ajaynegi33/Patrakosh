@@ -1,4 +1,4 @@
-import type { VehicleCategory } from "@/lib/patrakoshApi";
+import type { FuelType, VehicleCategory, VehicleSubtype } from "@/lib/patrakoshApi";
 import { resolveVehicleIcon, type VehicleIconSlug } from "@/lib/vehicleIconResolver";
 
 export { resolveVehicleIcon, type VehicleIconSlug };
@@ -6,6 +6,8 @@ export { resolveVehicleIcon, type VehicleIconSlug };
 interface VehicleIconProps {
   category: VehicleCategory;
   makeAndModel?: string | null;
+  fuelType?: FuelType | null;
+  subtype?: VehicleSubtype | null;
   /** Rendered square pixel size inside the tile (transparent 256×256 SVG viewBox). */
   size?: number;
   /** Wraps the vehicle in a crisp rounded white badge container when true. */
@@ -16,11 +18,13 @@ interface VehicleIconProps {
 export function VehicleIcon({
   category,
   makeAndModel,
+  fuelType,
+  subtype,
   size = 56,
   framed = true,
   className = "",
 }: VehicleIconProps) {
-  const slug = resolveVehicleIcon(category, makeAndModel);
+  const slug = resolveVehicleIcon(category, makeAndModel, fuelType, subtype);
   const img = (
     // eslint-disable-next-line @next/next/no-img-element
     <img

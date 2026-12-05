@@ -341,6 +341,7 @@ type createVehicleRequest struct {
 	RegistrationNumber    string `json:"registrationNumber"`
 	IsUnregisteredNew     bool   `json:"isUnregisteredNew"`
 	VehicleCategory       string `json:"vehicleCategory"`
+	VehicleSubtype        string `json:"vehicleSubtype"`
 	MakeAndModel          string `json:"makeAndModel"`
 	FuelType              string `json:"fuelType"`
 	ManufacturingYear     *int   `json:"manufacturingYear"`
@@ -370,6 +371,12 @@ func (h *MotorHandler) handleCreateVehicle(w http.ResponseWriter, r *http.Reques
 	category := strings.ToUpper(strings.TrimSpace(payload.VehicleCategory))
 	if !motor.IsValidVehicleCategory(category) {
 		writeError(w, http.StatusBadRequest, "vehicleCategory must be 2W, 4W_PRIVATE, GCV, PCV, or MISC_D")
+		return
+	}
+
+	vehicleSubtype, err := motor.NormalizeVehicleSubtype(category, payload.VehicleSubtype)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
@@ -414,6 +421,7 @@ func (h *MotorHandler) handleCreateVehicle(w http.ResponseWriter, r *http.Reques
 		RegistrationNumber:    regNo,
 		IsUnregisteredNew:     payload.IsUnregisteredNew,
 		VehicleCategory:       category,
+		VehicleSubtype:        vehicleSubtype,
 		MakeAndModel:          makeAndModel,
 		FuelType:              fuelType,
 		ManufacturingYear:     payload.ManufacturingYear,
@@ -447,6 +455,7 @@ type updateVehicleRequest struct {
 	RegistrationNumber    *string `json:"registrationNumber"`
 	IsUnregisteredNew     *bool   `json:"isUnregisteredNew"`
 	VehicleCategory       *string `json:"vehicleCategory"`
+	VehicleSubtype        *string `json:"vehicleSubtype"`
 	MakeAndModel          *string `json:"makeAndModel"`
 	FuelType              *string `json:"fuelType"`
 	ManufacturingYear     *int    `json:"manufacturingYear"`
@@ -488,6 +497,23 @@ func (h *MotorHandler) handleUpdateVehicle(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		input.VehicleCategory = &cat
+	}
+	if payload.VehicleSubtype != nil {
+		if input.VehicleCategory != nil {
+			sub, err := motor.NormalizeVehicleSubtype(*input.VehicleCategory, *payload.VehicleSubtype)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, err.Error())
+				return
+			}
+			input.VehicleSubtype = &sub
+		} else {
+			sub := strings.ToUpper(strings.TrimSpace(*payload.VehicleSubtype))
+			if !motor.IsValidVehicleSubtype(sub) {
+				writeError(w, http.StatusBadRequest, "invalid vehicleSubtype")
+				return
+			}
+			input.VehicleSubtype = &sub
+		}
 	}
 	if payload.MakeAndModel != nil {
 		v, err := validateBoundedString("makeAndModel", *payload.MakeAndModel, 2, motor.MaxMakeAndModelLength)

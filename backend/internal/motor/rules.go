@@ -16,6 +16,14 @@ const (
 	VehicleCategoryPCV       = "PCV"
 	VehicleCategoryMiscD     = "MISC_D"
 
+	VehicleSubtypeBike    = "BIKE"
+	VehicleSubtypeScooter = "SCOOTER"
+	VehicleSubtypeTaxi    = "TAXI"
+	VehicleSubtypeAuto    = "AUTO"
+	VehicleSubtypeBus     = "BUS"
+	VehicleSubtypeTractor = "TRACTOR"
+	VehicleSubtypeJCB     = "JCB"
+
 	FuelTypePetrol = "PETROL"
 	FuelTypeDiesel = "DIESEL"
 	FuelTypeCNG    = "CNG"
@@ -326,6 +334,48 @@ func IsValidVehicleCategory(category string) bool {
 	}
 }
 
+// IsValidVehicleSubtype validates a non-empty or empty vehicle subtype token.
+func IsValidVehicleSubtype(subtype string) bool {
+	switch subtype {
+	case "", VehicleSubtypeBike, VehicleSubtypeScooter,
+		VehicleSubtypeTaxi, VehicleSubtypeAuto, VehicleSubtypeBus,
+		VehicleSubtypeTractor, VehicleSubtypeJCB:
+		return true
+	default:
+		return false
+	}
+}
+
+// NormalizeVehicleSubtype normalizes and validates vehicleSubtype against vehicleCategory.
+// Empty string is always allowed (falls back to automatic detection); categories without subtypes normalize to "".
+func NormalizeVehicleSubtype(category, rawSubtype string) (string, error) {
+	sub := strings.ToUpper(strings.TrimSpace(rawSubtype))
+	if sub == "" {
+		return "", nil
+	}
+	switch category {
+	case VehicleCategory2W:
+		if sub == VehicleSubtypeBike || sub == VehicleSubtypeScooter {
+			return sub, nil
+		}
+		return "", errors.New("vehicleSubtype for 2W must be BIKE or SCOOTER")
+	case VehicleCategoryPCV:
+		if sub == VehicleSubtypeTaxi || sub == VehicleSubtypeAuto || sub == VehicleSubtypeBus {
+			return sub, nil
+		}
+		return "", errors.New("vehicleSubtype for PCV must be TAXI, AUTO, or BUS")
+	case VehicleCategoryMiscD:
+		if sub == VehicleSubtypeTractor || sub == VehicleSubtypeJCB {
+			return sub, nil
+		}
+		return "", errors.New("vehicleSubtype for MISC_D must be TRACTOR or JCB")
+	case VehicleCategory4WPrivate, VehicleCategoryGCV:
+		return "", nil
+	default:
+		return "", errors.New("invalid vehicleCategory")
+	}
+}
+
 func IsValidFuelType(fuel string) bool {
 	switch fuel {
 	case FuelTypePetrol, FuelTypeDiesel, FuelTypeCNG, FuelTypeEV, FuelTypeHybrid, FuelTypeLPG:
@@ -360,6 +410,16 @@ func IsValidRenewalStatus(status string) bool {
 	default:
 		return false
 	}
+}
+
+// PolicyTypeSupersedes reports whether a newer policy of newerType supersedes an earlier policy of olderType
+// on the same vehicle. Concurrent SAOD + TP_ONLY policies remain independent under Indian motor rules.
+func PolicyTypeSupersedes(newerType, olderType string) bool {
+	if (newerType == PolicyTypeSAOD && olderType == PolicyTypeTPOnly) ||
+		(newerType == PolicyTypeTPOnly && olderType == PolicyTypeSAOD) {
+		return false
+	}
+	return true
 }
 
 func roundPaise(amount float64) float64 {

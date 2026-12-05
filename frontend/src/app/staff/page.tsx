@@ -218,8 +218,8 @@ function StaffAndAccountContent() {
                         onClick={() => void handleToggleActive(member)}
                         className={`pressable min-h-10 shrink-0 rounded-lg border px-3 text-xs font-semibold ${
                           member.isActive
-                            ? "border-red-200 bg-[#fef2f2] text-[#dc2626]"
-                            : "border-emerald-200 bg-[#ecfdf5] text-[#059669]"
+                            ? "btn-danger-hover border-red-200 bg-[#fef2f2] text-[#dc2626]"
+                            : "btn-primary-hover border-emerald-200 bg-[#ecfdf5] text-[#059669] hover:text-white"
                         }`}
                       >
                         {member.isActive ? "Deactivate" : "Reactivate"}

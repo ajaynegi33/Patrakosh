@@ -410,7 +410,8 @@ func (s *Store) CommitCSVImport(
 			continue
 		}
 
-		_, err = tx.Exec(
+		var insertedPolicyID string
+		err = tx.QueryRow(
 			ctx,
 			`INSERT INTO policies (
 				vehicle_id, insurer_name, policy_number, policy_type,
@@ -419,16 +420,23 @@ func (s *Store) CommitCSVImport(
 				own_damage_premium_inr, third_party_premium_inr, net_premium_inr, gst_amount_inr, gross_premium_inr,
 				renewal_status, followup_notes, created_by_user_id
 			)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'ACTIVE', $15, $16)`,
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'ACTIVE', $15, $16)
+			RETURNING id`,
 			vehicleID, row.InsurerName, row.PolicyNumber, row.PolicyType,
 			row.startDateParsed, row.expiryDateParsed, row.thirdPartyExpiryParsed,
 			row.InsuredDeclaredValue, row.NoClaimBonusPercent,
 			row.OwnDamagePremiumINR, row.ThirdPartyPremiumINR, row.NetPremiumINR, row.GSTAmountINR, row.GrossPremiumINR,
 			row.FollowupNotes, actorUserID,
-		)
+		).Scan(&insertedPolicyID)
 		if err != nil {
 			_ = tx.Rollback(ctx)
 			result.RowErrors = append(result.RowErrors, CSVRowError{RowNumber: row.RowNumber, Message: "policy insert failed: " + err.Error()})
+			continue
+		}
+
+		if err := markSupersededPoliciesRenewed(ctx, tx, vehicleID, insertedPolicyID, row.PolicyType, row.expiryDateParsed); err != nil {
+			_ = tx.Rollback(ctx)
+			result.RowErrors = append(result.RowErrors, CSVRowError{RowNumber: row.RowNumber, Message: "supersede check failed: " + err.Error()})
 			continue
 		}
 

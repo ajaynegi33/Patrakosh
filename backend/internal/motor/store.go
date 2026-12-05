@@ -345,7 +345,7 @@ func (s *Store) GetClientDetail(ctx context.Context, clientID string, todayIST t
 	// Fetch all vehicles owned by this client alongside each vehicle's most recent policy.
 	const vehiclesSQL = `
 		SELECT
-			v.id, v.client_id, v.registration_number, v.is_unregistered_new, v.vehicle_category,
+			v.id, v.client_id, v.registration_number, v.is_unregistered_new, v.vehicle_category, v.vehicle_subtype,
 			v.make_and_model, v.fuel_type, v.manufacturing_year, v.engine_number, v.chassis_number,
 			v.hypothecation_financer, v.created_at, v.updated_at,
 			lp.id, lp.previous_policy_id, lp.insurer_name, lp.policy_number, lp.policy_type,
@@ -399,7 +399,7 @@ func (s *Store) GetClientDetail(ctx context.Context, clientID string, todayIST t
 			policyUpdatedAt *time.Time
 		)
 		if err := rows.Scan(
-			&v.ID, &v.ClientID, &v.RegistrationNumber, &v.IsUnregisteredNew, &v.VehicleCategory,
+			&v.ID, &v.ClientID, &v.RegistrationNumber, &v.IsUnregisteredNew, &v.VehicleCategory, &v.VehicleSubtype,
 			&v.MakeAndModel, &v.FuelType, &v.ManufacturingYear, &v.EngineNumber, &v.ChassisNumber,
 			&v.HypothecationFinancer, &v.CreatedAt, &v.UpdatedAt,
 			&policyID, &prevPolicyID, &insurerName, &policyNumber, &policyType,
@@ -527,11 +527,11 @@ func (s *Store) DeleteClient(ctx context.Context, clientID string) error {
 func (s *Store) CreateVehicle(ctx context.Context, input CreateVehicleInput) (Vehicle, error) {
 	const insertSQL = `
 		INSERT INTO vehicles (
-			client_id, registration_number, is_unregistered_new, vehicle_category,
+			client_id, registration_number, is_unregistered_new, vehicle_category, vehicle_subtype,
 			make_and_model, fuel_type, manufacturing_year, engine_number, chassis_number, hypothecation_financer
 		)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-		RETURNING id, client_id, registration_number, is_unregistered_new, vehicle_category,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+		RETURNING id, client_id, registration_number, is_unregistered_new, vehicle_category, vehicle_subtype,
 		          make_and_model, fuel_type, manufacturing_year, engine_number, chassis_number,
 		          hypothecation_financer, created_at, updated_at
 	`
@@ -539,11 +539,11 @@ func (s *Store) CreateVehicle(ctx context.Context, input CreateVehicleInput) (Ve
 	err := s.pool.QueryRow(
 		ctx,
 		insertSQL,
-		input.ClientID, input.RegistrationNumber, input.IsUnregisteredNew, input.VehicleCategory,
+		input.ClientID, input.RegistrationNumber, input.IsUnregisteredNew, input.VehicleCategory, input.VehicleSubtype,
 		input.MakeAndModel, input.FuelType, input.ManufacturingYear, input.EngineNumber,
 		input.ChassisNumber, input.HypothecationFinancer,
 	).Scan(
-		&v.ID, &v.ClientID, &v.RegistrationNumber, &v.IsUnregisteredNew, &v.VehicleCategory,
+		&v.ID, &v.ClientID, &v.RegistrationNumber, &v.IsUnregisteredNew, &v.VehicleCategory, &v.VehicleSubtype,
 		&v.MakeAndModel, &v.FuelType, &v.ManufacturingYear, &v.EngineNumber, &v.ChassisNumber,
 		&v.HypothecationFinancer, &v.CreatedAt, &v.UpdatedAt,
 	)
@@ -555,7 +555,7 @@ func (s *Store) GetVehicleDetail(ctx context.Context, vehicleID string, todayIST
 	err := s.pool.QueryRow(
 		ctx,
 		`SELECT
-			v.id, v.client_id, v.registration_number, v.is_unregistered_new, v.vehicle_category,
+			v.id, v.client_id, v.registration_number, v.is_unregistered_new, v.vehicle_category, v.vehicle_subtype,
 			v.make_and_model, v.fuel_type, v.manufacturing_year, v.engine_number, v.chassis_number,
 			v.hypothecation_financer, v.created_at, v.updated_at,
 			c.id, c.full_name, c.mobile_number, c.whatsapp_number, c.city, c.address,
@@ -565,7 +565,7 @@ func (s *Store) GetVehicleDetail(ctx context.Context, vehicleID string, todayIST
 		 WHERE v.id = $1`,
 		vehicleID,
 	).Scan(
-		&detail.ID, &detail.ClientID, &detail.RegistrationNumber, &detail.IsUnregisteredNew, &detail.VehicleCategory,
+		&detail.ID, &detail.ClientID, &detail.RegistrationNumber, &detail.IsUnregisteredNew, &detail.VehicleCategory, &detail.VehicleSubtype,
 		&detail.MakeAndModel, &detail.FuelType, &detail.ManufacturingYear, &detail.EngineNumber, &detail.ChassisNumber,
 		&detail.HypothecationFinancer, &detail.CreatedAt, &detail.UpdatedAt,
 		&detail.Client.ID, &detail.Client.FullName, &detail.Client.MobileNumber, &detail.Client.WhatsAppNumber,
@@ -613,7 +613,7 @@ func (s *Store) GetVehicleDetail(ctx context.Context, vehicleID string, todayIST
 }
 
 func (s *Store) UpdateVehicle(ctx context.Context, vehicleID string, input UpdateVehicleInput) (Vehicle, error) {
-	sets := make([]string, 0, 9)
+	sets := make([]string, 0, 10)
 	args := []any{vehicleID}
 
 	if input.RegistrationNumber != nil {
@@ -627,6 +627,14 @@ func (s *Store) UpdateVehicle(ctx context.Context, vehicleID string, input Updat
 	if input.VehicleCategory != nil {
 		args = append(args, *input.VehicleCategory)
 		sets = append(sets, fmt.Sprintf("vehicle_category = $%d", len(args)))
+		if input.VehicleSubtype == nil {
+			// Prevent stale cross-category subtype (e.g. SCOOTER on 4W_PRIVATE) when category changes.
+			sets = append(sets, "vehicle_subtype = ''")
+		}
+	}
+	if input.VehicleSubtype != nil {
+		args = append(args, *input.VehicleSubtype)
+		sets = append(sets, fmt.Sprintf("vehicle_subtype = $%d", len(args)))
 	}
 	if input.MakeAndModel != nil {
 		args = append(args, *input.MakeAndModel)
@@ -658,12 +666,12 @@ func (s *Store) UpdateVehicle(ctx context.Context, vehicleID string, input Updat
 	if len(sets) == 0 {
 		var v Vehicle
 		err := s.pool.QueryRow(ctx,
-			`SELECT id, client_id, registration_number, is_unregistered_new, vehicle_category,
+			`SELECT id, client_id, registration_number, is_unregistered_new, vehicle_category, vehicle_subtype,
 			        make_and_model, fuel_type, manufacturing_year, engine_number, chassis_number,
 			        hypothecation_financer, created_at, updated_at
 			 FROM vehicles WHERE id = $1`,
 			vehicleID,
-		).Scan(&v.ID, &v.ClientID, &v.RegistrationNumber, &v.IsUnregisteredNew, &v.VehicleCategory,
+		).Scan(&v.ID, &v.ClientID, &v.RegistrationNumber, &v.IsUnregisteredNew, &v.VehicleCategory, &v.VehicleSubtype,
 			&v.MakeAndModel, &v.FuelType, &v.ManufacturingYear, &v.EngineNumber, &v.ChassisNumber,
 			&v.HypothecationFinancer, &v.CreatedAt, &v.UpdatedAt)
 		return v, mapPGError(err)
@@ -671,14 +679,14 @@ func (s *Store) UpdateVehicle(ctx context.Context, vehicleID string, input Updat
 
 	updateSQL := fmt.Sprintf(
 		`UPDATE vehicles SET %s WHERE id = $1
-		 RETURNING id, client_id, registration_number, is_unregistered_new, vehicle_category,
+		 RETURNING id, client_id, registration_number, is_unregistered_new, vehicle_category, vehicle_subtype,
 		           make_and_model, fuel_type, manufacturing_year, engine_number, chassis_number,
 		           hypothecation_financer, created_at, updated_at`,
 		strings.Join(sets, ", "),
 	)
 	var v Vehicle
 	err := s.pool.QueryRow(ctx, updateSQL, args...).Scan(
-		&v.ID, &v.ClientID, &v.RegistrationNumber, &v.IsUnregisteredNew, &v.VehicleCategory,
+		&v.ID, &v.ClientID, &v.RegistrationNumber, &v.IsUnregisteredNew, &v.VehicleCategory, &v.VehicleSubtype,
 		&v.MakeAndModel, &v.FuelType, &v.ManufacturingYear, &v.EngineNumber, &v.ChassisNumber,
 		&v.HypothecationFinancer, &v.CreatedAt, &v.UpdatedAt,
 	)
@@ -777,7 +785,7 @@ func (s *Store) ListRenewals(ctx context.Context, filter RenewalFilter, todayIST
 			p.net_premium_inr::float8, p.gst_amount_inr::float8, p.gross_premium_inr::float8,
 			p.renewal_status, p.next_followup_date, p.last_whatsapp_reminded_at, p.followup_notes,
 			p.created_at, p.updated_at,
-			v.registration_number, v.is_unregistered_new, v.vehicle_category, v.make_and_model,
+			v.registration_number, v.is_unregistered_new, v.vehicle_category, v.vehicle_subtype, v.make_and_model, v.fuel_type,
 			c.id, c.full_name, c.mobile_number, c.whatsapp_number, c.sub_agent_name
 		%s
 		WHERE %s
@@ -808,7 +816,7 @@ func (s *Store) ListRenewals(ctx context.Context, filter RenewalFilter, todayIST
 			&item.NetPremiumINR, &item.GSTAmountINR, &item.GrossPremiumINR,
 			&item.RenewalStatus, &nextFollowup, &item.LastWhatsAppRemindedAt, &item.FollowupNotes,
 			&item.CreatedAt, &item.UpdatedAt,
-			&item.VehicleRegistrationNumber, &item.IsUnregisteredNew, &item.VehicleCategory, &item.MakeAndModel,
+			&item.VehicleRegistrationNumber, &item.IsUnregisteredNew, &item.VehicleCategory, &item.VehicleSubtype, &item.MakeAndModel, &item.FuelType,
 			&item.ClientID, &item.ClientFullName, &item.ClientMobileNumber, &item.ClientWhatsAppNumber, &item.SubAgentName,
 		); err != nil {
 			return nil, 0, fmt.Errorf("scan renewal row: %w", err)
@@ -824,7 +832,62 @@ func (s *Store) ListRenewals(ctx context.Context, filter RenewalFilter, todayIST
 }
 
 func (s *Store) CreatePolicy(ctx context.Context, input CreatePolicyInput, todayIST time.Time) (Policy, error) {
-	return insertPolicyRow(ctx, s.pool, input, todayIST)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Policy{}, fmt.Errorf("begin create policy tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	p, err := insertPolicyRow(ctx, tx, input, todayIST)
+	if err != nil {
+		return Policy{}, err
+	}
+
+	if input.RenewalStatus != RenewalStatusLost {
+		if err := markSupersededPoliciesRenewed(ctx, tx, input.VehicleID, p.ID, input.PolicyType, input.PolicyExpiryDate); err != nil {
+			return Policy{}, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return Policy{}, fmt.Errorf("commit create policy tx: %w", err)
+	}
+	return p, nil
+}
+
+type policyExecer interface {
+	Exec(ctx context.Context, sql string, arguments ...any) (pgconn.CommandTag, error)
+}
+
+// markSupersededPoliciesRenewed marks earlier expiring compatible policies on the same vehicle as RENEWED
+// so adding a newer policy via + Add Policy or CSV Import never leaves ghost Break-in rows on the Renewals Desk.
+func markSupersededPoliciesRenewed(
+	ctx context.Context,
+	execer policyExecer,
+	vehicleID string,
+	newPolicyID string,
+	newPolicyType string,
+	newExpiryDate time.Time,
+) error {
+	_, err := execer.Exec(
+		ctx,
+		`UPDATE policies
+		 SET renewal_status = 'RENEWED'
+		 WHERE vehicle_id = $1
+		   AND id <> $2
+		   AND renewal_status NOT IN ('RENEWED', 'LOST')
+		   AND policy_expiry_date < $3
+		   AND NOT (policy_type = 'SAOD' AND $4 = 'TP_ONLY')
+		   AND NOT (policy_type = 'TP_ONLY' AND $4 = 'SAOD')`,
+		vehicleID,
+		newPolicyID,
+		newExpiryDate,
+		newPolicyType,
+	)
+	if err != nil {
+		return fmt.Errorf("mark superseded policies renewed: %w", err)
+	}
+	return nil
 }
 
 type policyQueryRower interface {
@@ -881,7 +944,7 @@ func (s *Store) GetPolicyDetail(ctx context.Context, policyID string, todayIST t
 			p.net_premium_inr::float8, p.gst_amount_inr::float8, p.gross_premium_inr::float8,
 			p.renewal_status, p.next_followup_date, p.last_whatsapp_reminded_at, p.followup_notes,
 			p.created_at, p.updated_at,
-			v.id, v.client_id, v.registration_number, v.is_unregistered_new, v.vehicle_category,
+			v.id, v.client_id, v.registration_number, v.is_unregistered_new, v.vehicle_category, v.vehicle_subtype,
 			v.make_and_model, v.fuel_type, v.manufacturing_year, v.engine_number, v.chassis_number,
 			v.hypothecation_financer, v.created_at, v.updated_at,
 			c.id, c.full_name, c.mobile_number, c.whatsapp_number, c.city, c.address,
@@ -900,7 +963,7 @@ func (s *Store) GetPolicyDetail(ctx context.Context, policyID string, todayIST t
 		&detail.RenewalStatus, &nextFollowup, &detail.LastWhatsAppRemindedAt, &detail.FollowupNotes,
 		&detail.CreatedAt, &detail.UpdatedAt,
 		&detail.Vehicle.ID, &detail.Vehicle.ClientID, &detail.Vehicle.RegistrationNumber, &detail.Vehicle.IsUnregisteredNew,
-		&detail.Vehicle.VehicleCategory, &detail.Vehicle.MakeAndModel, &detail.Vehicle.FuelType,
+		&detail.Vehicle.VehicleCategory, &detail.Vehicle.VehicleSubtype, &detail.Vehicle.MakeAndModel, &detail.Vehicle.FuelType,
 		&detail.Vehicle.ManufacturingYear, &detail.Vehicle.EngineNumber, &detail.Vehicle.ChassisNumber,
 		&detail.Vehicle.HypothecationFinancer, &detail.Vehicle.CreatedAt, &detail.Vehicle.UpdatedAt,
 		&detail.Client.ID, &detail.Client.FullName, &detail.Client.MobileNumber, &detail.Client.WhatsAppNumber,

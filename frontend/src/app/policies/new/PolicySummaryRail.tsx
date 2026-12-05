@@ -1,12 +1,12 @@
 "use client";
 
 import { ArrowRight, CheckCircle2, Circle } from "lucide-react";
+import { IndianNumberPlate } from "@/components/IndianNumberPlate";
 import { PremiumSpinner } from "@/components/LoadingPrimitives";
 import {
   formatIndianDate,
   formatINR,
   formatPolicyTypeLabel,
-  formatVehiclePlate,
 } from "@/lib/indianFormat";
 import type { PolicyType, VehicleWithLatestPolicy } from "@/lib/patrakoshApi";
 
@@ -99,11 +99,17 @@ export function PolicySummaryRail({
             </dd>
           </div>
 
-          <div className="flex items-baseline justify-between gap-3">
+          <div className="flex items-center justify-between gap-3">
             <dt className="text-[var(--text-secondary)]">Vehicle</dt>
-            <dd className="text-right font-mono font-bold text-[var(--text-primary)]">
+            <dd className="text-right">
               {vehicle ? (
-                formatVehiclePlate(vehicle.registrationNumber, vehicle.isUnregisteredNew)
+                <IndianNumberPlate
+                  registrationNumber={vehicle.registrationNumber}
+                  isUnregisteredNew={vehicle.isUnregisteredNew}
+                  category={vehicle.vehicleCategory}
+                  fuelType={vehicle.fuelType}
+                  size="sm"
+                />
               ) : (
                 <span className="font-sans font-normal text-zinc-400">Not selected</span>
               )}

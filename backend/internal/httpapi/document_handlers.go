@@ -411,6 +411,20 @@ func validateDocumentMetadata(
 		return validatedDocMetadata{}, errors.New("invalid documentType")
 	}
 
+	switch docType {
+	case "RC_FRONT", "RC_BACK", "PREVIOUS_POLICY", "NEW_POLICY", "INSPECTION_PHOTO", "PERMIT", "FITNESS":
+		if vehicleID == nil {
+			return validatedDocMetadata{}, errors.New("select a vehicle: " + docType + " must be attached to a specific vehicle")
+		}
+	case "PAN", "MASKED_AADHAAR", "DRIVING_LICENSE":
+		if clientID == nil {
+			return validatedDocMetadata{}, errors.New("clientId is required for client KYC documents")
+		}
+		// Client-level KYC documents never belong to a specific vehicle or policy.
+		vehicleID = nil
+		policyID = nil
+	}
+
 	fileName, err := validateBoundedString("originalFileName", rawFileName, 1, storage.MaxFileNameLength)
 	if err != nil {
 		return validatedDocMetadata{}, err

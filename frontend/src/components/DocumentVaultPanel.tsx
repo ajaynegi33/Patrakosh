@@ -13,10 +13,16 @@ import {
 import { toast } from "sonner";
 import { CrayonIllustration } from "@/components/CrayonIllustration";
 import { SelectField } from "@/components/Dropdown";
+import { IndianNumberPlate } from "@/components/IndianNumberPlate";
 import { DocumentListSkeleton, PremiumSpinner } from "@/components/LoadingPrimitives";
 import { ConfirmDialog } from "@/components/ModalDialog";
 import { useAuth } from "@/lib/authSession";
 import { formatCompactBytes, prepareDocumentForUpload } from "@/lib/documentCompression";
+import {
+  getAvailableDocumentTypes,
+  getDocumentScope,
+  getEligibleVehiclesForDocType,
+} from "@/lib/documentScope";
 import { formatIndianDate, formatVehiclePlate } from "@/lib/indianFormat";
 import {
   confirmDocumentUpload,
@@ -26,27 +32,17 @@ import {
   presignDocumentUpload,
   putBlobDirectToR2,
   type DocumentType,
+  type FuelType,
   type VaultDocument,
+  type VehicleCategory,
 } from "@/lib/patrakoshApi";
-
-const DOCUMENT_TYPE_OPTIONS: ReadonlyArray<{ value: DocumentType; label: string }> = [
-  { value: "RC_FRONT", label: "RC Front" },
-  { value: "RC_BACK", label: "RC Back" },
-  { value: "PREVIOUS_POLICY", label: "Previous Policy PDF" },
-  { value: "NEW_POLICY", label: "New Policy PDF" },
-  { value: "PAN", label: "PAN Card" },
-  { value: "MASKED_AADHAAR", label: "Masked Aadhaar (Last 4 only)" },
-  { value: "DRIVING_LICENSE", label: "Driving License" },
-  { value: "INSPECTION_PHOTO", label: "Break-in Inspection Photo" },
-  { value: "PERMIT", label: "Commercial Permit" },
-  { value: "FITNESS", label: "Fitness Certificate" },
-  { value: "OTHER", label: "Other Document" },
-];
 
 interface VaultVehicleOption {
   id: string;
   registrationNumber: string;
   isUnregisteredNew: boolean;
+  vehicleCategory: VehicleCategory;
+  fuelType?: FuelType;
   makeAndModel: string;
 }
 
@@ -63,7 +59,7 @@ export function DocumentVaultPanel({
   vehicleId,
   policyId,
   vehicles,
-  title = "Private R2 Document Vault",
+  title = "Private Document Vault",
 }: DocumentVaultPanelProps) {
   const { user } = useAuth();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -77,6 +73,30 @@ export function DocumentVaultPanel({
   const [isUploading, setIsUploading] = useState(false);
   const [docPendingDelete, setDocPendingDelete] = useState<VaultDocument | null>(null);
   const [isDeletingDoc, setIsDeletingDoc] = useState(false);
+
+  const availableDocTypes = getAvailableDocumentTypes(vehicles, vehicleId);
+  const effectiveDocType: DocumentType = availableDocTypes.some((o) => o.value === documentType)
+    ? documentType
+    : (availableDocTypes[0]?.value ?? "PAN");
+  const docScope = getDocumentScope(effectiveDocType);
+  const eligibleVehicles = getEligibleVehiclesForDocType(effectiveDocType, vehicles);
+  const requiresVehicle = docScope === "VEHICLE" || docScope === "COMMERCIAL_VEHICLE";
+  const showVehicleSelector =
+    !vehicleId &&
+    eligibleVehicles.length > 0 &&
+    (requiresVehicle || docScope === "FLEXIBLE");
+
+  // Auto-pick the first eligible vehicle for vehicle-only slots so users never upload an unlinked RC.
+  const effectiveSelectedVehicleId =
+    docScope === "CLIENT_KYC"
+      ? ""
+      : requiresVehicle
+        ? eligibleVehicles.some((v) => v.id === selectedVehicleId)
+          ? selectedVehicleId
+          : (eligibleVehicles[0]?.id ?? "")
+        : eligibleVehicles.some((v) => v.id === selectedVehicleId)
+          ? selectedVehicleId
+          : "";
 
   const loadDocs = useCallback(async () => {
     if (!clientId && !vehicleId && !policyId) return;
@@ -95,19 +115,22 @@ export function DocumentVaultPanel({
     void loadDocs();
   }, [loadDocs]);
 
-  // Clear stale selectedVehicleId if the linked vehicle was deleted on Client 360°.
-  useEffect(() => {
-    if (!selectedVehicleId || !vehicles) return;
-    if (!vehicles.some((v) => v.id === selectedVehicleId)) {
-      setSelectedVehicleId("");
-    }
-  }, [selectedVehicleId, vehicles]);
-
   const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (!file) return;
 
-    if (documentType === "MASKED_AADHAAR") {
+    const targetVehicleId =
+      docScope === "CLIENT_KYC"
+        ? undefined
+        : (vehicleId ?? (effectiveSelectedVehicleId || undefined));
+
+    if (requiresVehicle && !targetVehicleId) {
+      toast.error("Please select a vehicle for this document.");
+      event.target.value = "";
+      return;
+    }
+
+    if (effectiveDocType === "MASKED_AADHAAR") {
       if (!aadhaarMaskedConfirmed) {
         toast.error("Confirm that the first 8 Aadhaar digits are masked before uploading.");
         event.target.value = "";
@@ -133,18 +156,19 @@ export function DocumentVaultPanel({
 
       const presign = await presignDocumentUpload({
         clientId,
-        vehicleId: vehicleId ?? (selectedVehicleId || undefined),
-        policyId,
-        documentType,
+        vehicleId: targetVehicleId,
+        policyId: docScope === "CLIENT_KYC" ? undefined : policyId,
+        documentType: effectiveDocType,
         originalFileName: prepared.originalFileName,
         mimeType: prepared.mimeType,
         compressedSizeBytes: prepared.compressedSizeBytes,
         sha256Hash: prepared.sha256Hash,
         aadhaarLastFourDigits:
-          documentType === "MASKED_AADHAAR" && aadhaarLastFour.trim()
+          effectiveDocType === "MASKED_AADHAAR" && aadhaarLastFour.trim()
             ? aadhaarLastFour.trim()
             : undefined,
-        aadhaarMaskedConfirmed: documentType === "MASKED_AADHAAR" ? aadhaarMaskedConfirmed : false,
+        aadhaarMaskedConfirmed:
+          effectiveDocType === "MASKED_AADHAAR" ? aadhaarMaskedConfirmed : false,
       });
 
       if (presign.status === "already_exists") {
@@ -161,7 +185,7 @@ export function DocumentVaultPanel({
           ? `Compressed ${formatCompactBytes(prepared.originalSizeBytes)} → ${formatCompactBytes(prepared.compressedSizeBytes)}`
           : `${formatCompactBytes(prepared.compressedSizeBytes)} saved`;
 
-      toast.success("Document saved to private R2 vault", {
+      toast.success("Document saved", {
         id: toastId,
         description: savingsNote,
       });
@@ -199,13 +223,26 @@ export function DocumentVaultPanel({
     }
   };
 
+  const vehicleOptions = requiresVehicle
+    ? eligibleVehicles.map((v) => ({
+        value: v.id,
+        label: `${formatVehiclePlate(v.registrationNumber, v.isUnregisteredNew)} · ${v.makeAndModel}`,
+      }))
+    : [
+        { value: "", label: "Client (General)" },
+        ...eligibleVehicles.map((v) => ({
+          value: v.id,
+          label: `${formatVehiclePlate(v.registrationNumber, v.isUnregisteredNew)} · ${v.makeAndModel}`,
+        })),
+      ];
+
   return (
     <section className="surface-card rounded-2xl p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
         <div>
           <h2 className="heading-tight text-sm font-bold text-[var(--text-primary)]">{title}</h2>
           <p className="text-xs text-[var(--text-secondary)]">
-            Photos auto-compress to WebP (~150 KB) before upload · 5-min private preview links
+            Upload photos or PDFs securely · Photos optimize automatically
           </p>
         </div>
       </div>
@@ -218,38 +255,43 @@ export function DocumentVaultPanel({
               htmlFor="vault-doc-type"
               className="block text-xs font-semibold text-[var(--text-secondary)]"
             >
-              Document Slot
+              Document Type
             </label>
             <SelectField
               id="vault-doc-type"
-              ariaLabel="Document Slot"
-              value={documentType}
+              ariaLabel="Document Type"
+              value={effectiveDocType}
               onChange={(val) => setDocumentType(val as DocumentType)}
-              options={DOCUMENT_TYPE_OPTIONS}
+              options={availableDocTypes.map((o) => ({ value: o.value, label: o.label }))}
               className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
             />
           </div>
 
-          {!vehicleId && vehicles && vehicles.length > 0 ? (
+          {showVehicleSelector ? (
             <div className="min-w-0 flex-1">
               <label
                 htmlFor="vault-vehicle-link"
                 className="block text-xs font-semibold text-[var(--text-secondary)]"
               >
-                Attach to Vehicle (optional)
+                {docScope === "COMMERCIAL_VEHICLE" ? (
+                  <>
+                    Select Commercial Vehicle{" "}
+                    <span className="text-red-600" aria-hidden="true">*</span>
+                  </>
+                ) : requiresVehicle ? (
+                  <>
+                    Select Vehicle <span className="text-red-600" aria-hidden="true">*</span>
+                  </>
+                ) : (
+                  "Belongs to"
+                )}
               </label>
               <SelectField
                 id="vault-vehicle-link"
-                ariaLabel="Attach to Vehicle"
-                value={selectedVehicleId}
+                ariaLabel={requiresVehicle ? "Select Vehicle" : "Belongs to"}
+                value={effectiveSelectedVehicleId}
                 onChange={setSelectedVehicleId}
-                options={[
-                  { value: "", label: "Client-level KYC" },
-                  ...vehicles.map((v) => ({
-                    value: v.id,
-                    label: `${formatVehiclePlate(v.registrationNumber, v.isUnregisteredNew)} · ${v.makeAndModel}`,
-                  })),
-                ]}
+                options={vehicleOptions}
                 className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
               />
             </div>
@@ -277,8 +319,14 @@ export function DocumentVaultPanel({
           </button>
         </div>
 
+        {!vehicleId && (!vehicles || vehicles.length === 0) ? (
+          <p className="text-[11px] text-[var(--text-secondary)]">
+            Add a vehicle above to upload RC, policy PDFs, or inspection photos.
+          </p>
+        ) : null}
+
         {/* UIDAI Masked Aadhaar compliance block */}
-        {documentType === "MASKED_AADHAAR" ? (
+        {effectiveDocType === "MASKED_AADHAAR" ? (
           <div className="rounded-lg border border-amber-200 bg-[#fffbeb] p-3 text-xs text-amber-950">
             <p className="flex items-center gap-1.5 font-semibold">
               <ShieldAlert className="h-4 w-4 shrink-0 text-[#d97706]" />
@@ -332,6 +380,7 @@ export function DocumentVaultPanel({
           <ul className="divide-y divide-[var(--border-subtle)]">
             {documents.map((doc) => {
               const isPDF = doc.mimeType === "application/pdf";
+              const isClientKyc = getDocumentScope(doc.documentType) === "CLIENT_KYC";
               return (
                 <li key={doc.id} className="flex items-center justify-between gap-2 py-2.5">
                   <div className="flex min-w-0 items-center gap-2.5">
@@ -347,16 +396,21 @@ export function DocumentVaultPanel({
                         <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-700">
                           {doc.documentType.replace(/_/g, " ")}
                         </span>
-                        {doc.vehicleId && vehicles ? (
+                        {isClientKyc ? (
+                          <span className="shrink-0 rounded bg-[#ecfdf5] px-1.5 py-0.5 text-[10px] font-semibold text-[#047857]">
+                            Client KYC
+                          </span>
+                        ) : doc.vehicleId && vehicles ? (
                           (() => {
                             const matchedVehicle = vehicles.find((v) => v.id === doc.vehicleId);
                             return matchedVehicle ? (
-                              <span className="shrink-0 rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-primary)]">
-                                {formatVehiclePlate(
-                                  matchedVehicle.registrationNumber,
-                                  matchedVehicle.isUnregisteredNew,
-                                )}
-                              </span>
+                              <IndianNumberPlate
+                                registrationNumber={matchedVehicle.registrationNumber}
+                                isUnregisteredNew={matchedVehicle.isUnregisteredNew}
+                                category={matchedVehicle.vehicleCategory}
+                                fuelType={matchedVehicle.fuelType}
+                                size="sm"
+                              />
                             ) : null;
                           })()
                         ) : null}
@@ -384,8 +438,8 @@ export function DocumentVaultPanel({
                       type="button"
                       onClick={() => void handleOpenDocument(doc, "inline")}
                       aria-label={`Preview ${doc.originalFileName}`}
-                      title="Preview (5-min link)"
-                      className="pressable flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-white text-slate-700"
+                      title="Preview document"
+                      className="pressable btn-secondary-hover flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-white text-slate-700"
                     >
                       <ExternalLink className="h-4 w-4" />
                     </button>
@@ -393,8 +447,8 @@ export function DocumentVaultPanel({
                       type="button"
                       onClick={() => void handleOpenDocument(doc, "attachment")}
                       aria-label={`Download ${doc.originalFileName}`}
-                      title="Download"
-                      className="pressable flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-white text-slate-700"
+                      title="Download document"
+                      className="pressable btn-secondary-hover flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-[var(--border-subtle)] bg-white text-slate-700"
                     >
                       <Download className="h-4 w-4" />
                     </button>
@@ -404,7 +458,7 @@ export function DocumentVaultPanel({
                         onClick={() => setDocPendingDelete(doc)}
                         aria-label={`Delete ${doc.originalFileName}`}
                         title="Delete (Owner only)"
-                        className="pressable flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-red-200 bg-[#fef2f2] text-[#dc2626]"
+                        className="pressable btn-danger-hover flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-red-200 bg-[#fef2f2] text-[#dc2626]"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -421,10 +475,10 @@ export function DocumentVaultPanel({
         isOpen={Boolean(docPendingDelete)}
         onClose={() => setDocPendingDelete(null)}
         onConfirm={handleConfirmDelete}
-        title="Delete KYC Document"
+        title="Delete Document"
         message={
           docPendingDelete
-            ? `Permanently delete "${docPendingDelete.originalFileName}" from the private R2 vault? This cannot be undone.`
+            ? `Permanently delete "${docPendingDelete.originalFileName}"? This cannot be undone.`
             : ""
         }
         confirmLabel="Delete Document"

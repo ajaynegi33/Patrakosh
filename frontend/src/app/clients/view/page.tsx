@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
+  Copy,
   FileClock,
   MessageCircle,
   Pencil,
@@ -25,7 +26,10 @@ import {
   PremiumSpinner,
 } from "@/components/LoadingPrimitives";
 import { ConfirmDialog, ModalDialog } from "@/components/ModalDialog";
+import { IndianNumberPlate } from "@/components/IndianNumberPlate";
 import { VehicleIcon } from "@/components/VehicleIcon";
+import { VehicleSubtypePreview } from "@/components/VehicleSubtypePreview";
+import { inferVehicleSubtype } from "@/lib/vehicleIconResolver";
 import { useAuth } from "@/lib/authSession";
 import {
   formatCategoryLabel,
@@ -51,6 +55,7 @@ import {
   type PolicyType,
   type RenewalStatus,
   type VehicleCategory,
+  type VehicleSubtype,
   type VehicleWithLatestPolicy,
 } from "@/lib/patrakoshApi";
 import { useFormAriaSync } from "@/lib/useFormAriaSync";
@@ -131,6 +136,19 @@ function getPolicyStatusBadge(pol: PolicyRecord): { label: string; className: st
     return { label: "Contacted", className: "bg-sky-50 text-sky-700" };
   }
   return { label: "Active", className: "bg-[#ecfdf5] text-[#047857]" };
+}
+
+const MAX_MFG_YEAR = new Date().getFullYear() + 1;
+
+function copyVehicleField(label: string, value: string) {
+  if (typeof navigator === "undefined" || !navigator.clipboard) {
+    toast.info(`${label}: ${value}`);
+    return;
+  }
+  void navigator.clipboard.writeText(value).then(
+    () => toast.success(`Copied ${label}: ${value}`),
+    () => toast.error(`Could not copy ${label}`),
+  );
 }
 
 function blurOnWheel(event: React.WheelEvent<HTMLInputElement>) {
@@ -287,7 +305,7 @@ function ClientDetailViewContent() {
     <div className="space-y-4">
       <Link
         href="/clients"
-        className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--text-secondary)]"
+        className="link-hover inline-flex items-center gap-1 text-xs font-semibold text-[var(--text-secondary)]"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
         All Clients
@@ -331,14 +349,14 @@ function ClientDetailViewContent() {
             <button
               type="button"
               onClick={() => setEditClientOpen(true)}
-              className="pressable inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-white px-3 text-xs font-semibold text-slate-700"
+              className="pressable btn-secondary-hover inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-white px-3 text-xs font-semibold text-slate-700"
             >
               <Pencil className="h-3.5 w-3.5" />
               Edit
             </button>
             <a
               href={`tel:+91${client.mobileNumber}`}
-              className="pressable inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-white px-3 text-xs font-semibold text-slate-700"
+              className="pressable btn-secondary-hover inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-white px-3 text-xs font-semibold text-slate-700"
             >
               <Phone className="h-3.5 w-3.5" />
               Call
@@ -347,7 +365,7 @@ function ClientDetailViewContent() {
               href={`https://wa.me/91${waDigits}`}
               target="_blank"
               rel="noopener noreferrer"
-              className="pressable inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#16a34a] px-3 text-xs font-semibold text-white"
+              className="pressable btn-whatsapp-hover inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#16a34a] px-3 text-xs font-semibold text-white"
             >
               <MessageCircle className="h-3.5 w-3.5" />
               WhatsApp
@@ -357,7 +375,7 @@ function ClientDetailViewContent() {
                 type="button"
                 onClick={() => setConfirmDeleteClientOpen(true)}
                 aria-label="Delete client"
-                className="pressable inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-red-200 bg-[#fef2f2] text-[#dc2626]"
+                className="pressable btn-danger-hover inline-flex min-h-10 min-w-10 items-center justify-center rounded-lg border border-red-200 bg-[#fef2f2] text-[#dc2626]"
               >
                 <Trash2 className="h-4 w-4" />
               </button>
@@ -407,15 +425,20 @@ function ClientDetailViewContent() {
                     <div className="flex items-start gap-3">
                       <VehicleIcon
                         category={vehicle.vehicleCategory}
+                        subtype={vehicle.vehicleSubtype}
+                        fuelType={vehicle.fuelType}
                         makeAndModel={vehicle.makeAndModel}
                         size={58}
                       />
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center justify-between gap-1.5">
-                          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border-[1.5px] border-zinc-800/85 bg-white px-2 py-0.5 font-mono text-xs font-extrabold tracking-wider text-zinc-900">
-                            <span className="text-[9px] font-bold text-emerald-700">IND</span>
-                            {formatVehiclePlate(vehicle.registrationNumber, vehicle.isUnregisteredNew)}
-                          </span>
+                          <IndianNumberPlate
+                            registrationNumber={vehicle.registrationNumber}
+                            isUnregisteredNew={vehicle.isUnregisteredNew}
+                            category={vehicle.vehicleCategory}
+                            fuelType={vehicle.fuelType}
+                            size="md"
+                          />
                           <span className="shrink-0 whitespace-nowrap rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
                             {formatCategoryLabel(vehicle.vehicleCategory)} · {vehicle.fuelType}
                           </span>
@@ -433,6 +456,39 @@ function ClientDetailViewContent() {
                         ) : null}
                       </div>
                     </div>
+
+                    {vehicle.engineNumber || vehicle.chassisNumber ? (
+                      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                        {vehicle.engineNumber ? (
+                          <button
+                            type="button"
+                            onClick={() => copyVehicleField("Engine No.", vehicle.engineNumber)}
+                            title="Click to copy Engine Number"
+                            className="pressable copy-chip-hover inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-white px-2 py-1 text-[11px] text-slate-700"
+                          >
+                            <span className="shrink-0 font-medium text-slate-500">Engine</span>
+                            <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
+                              {vehicle.engineNumber}
+                            </span>
+                            <Copy className="h-3 w-3 shrink-0 opacity-60" />
+                          </button>
+                        ) : null}
+                        {vehicle.chassisNumber ? (
+                          <button
+                            type="button"
+                            onClick={() => copyVehicleField("Chassis No.", vehicle.chassisNumber)}
+                            title="Click to copy Chassis Number"
+                            className="pressable copy-chip-hover inline-flex max-w-full items-center gap-1.5 rounded-md border border-[var(--border-subtle)] bg-white px-2 py-1 text-[11px] text-slate-700"
+                          >
+                            <span className="shrink-0 font-medium text-slate-500">Chassis</span>
+                            <span className="truncate font-mono font-semibold text-[var(--text-primary)]">
+                              {vehicle.chassisNumber}
+                            </span>
+                            <Copy className="h-3 w-3 shrink-0 opacity-60" />
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : null}
 
                     {vehicle.latestPolicy ? (
                       <div className="mt-2.5 rounded-lg border border-[var(--border-subtle)] bg-white p-2.5 text-xs">
@@ -478,7 +534,7 @@ function ClientDetailViewContent() {
                     <button
                       type="button"
                       onClick={() => setHistoryVehicleId(vehicle.id)}
-                      className="pressable inline-flex min-h-10 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-slate-700"
+                      className="pressable btn-secondary-hover inline-flex min-h-10 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-slate-700"
                     >
                       <FileClock className="h-3.5 w-3.5 shrink-0" />
                       Policies
@@ -488,8 +544,8 @@ function ClientDetailViewContent() {
                       onClick={() => setEditingVehicleId(vehicle.id)}
                       className={
                         vehicle.isUnregisteredNew
-                          ? "pressable inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-amber-300 bg-[#fffbeb] px-2.5 text-xs font-semibold text-amber-900"
-                          : "pressable inline-flex min-h-10 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-slate-700"
+                          ? "pressable btn-amber-hover inline-flex min-h-10 shrink-0 items-center justify-center whitespace-nowrap rounded-lg border border-amber-300 bg-[#fffbeb] px-2.5 text-xs font-semibold text-amber-900"
+                          : "pressable btn-secondary-hover inline-flex min-h-10 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-slate-700"
                       }
                     >
                       {vehicle.isUnregisteredNew ? (
@@ -506,7 +562,7 @@ function ClientDetailViewContent() {
                         type="button"
                         onClick={() => setVehiclePendingDelete(vehicle)}
                         aria-label={`Delete ${vehicle.registrationNumber}`}
-                        className="pressable flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-[#fef2f2] text-[#dc2626]"
+                        className="pressable btn-danger-hover flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-[#fef2f2] text-[#dc2626]"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -771,7 +827,45 @@ function AddVehicleDialog({
   const formRef = useRef<HTMLFormElement>(null);
   useFormAriaSync(formRef);
   const [isNewVehicle, setIsNewVehicle] = useState(false);
+  const [regInput, setRegInput] = useState("");
+  const [category, setCategory] = useState<VehicleCategory>("4W_PRIVATE");
+  const [makeAndModel, setMakeAndModel] = useState("");
+  const [fuelType, setFuelType] = useState<FuelType>("PETROL");
+  const [subtype, setSubtype] = useState<VehicleSubtype>("");
+  const [subtypeManuallySet, setSubtypeManuallySet] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  const resetLocalState = () => {
+    setIsNewVehicle(false);
+    setRegInput("");
+    setCategory("4W_PRIVATE");
+    setMakeAndModel("");
+    setFuelType("PETROL");
+    setSubtype("");
+    setSubtypeManuallySet(false);
+  };
+
+  const handleCategoryChange = (nextVal: string) => {
+    const nextCat = nextVal as VehicleCategory;
+    setCategory(nextCat);
+    setSubtypeManuallySet(false);
+    setSubtype(inferVehicleSubtype(nextCat, makeAndModel, fuelType));
+  };
+
+  const handleModelChange = (nextModel: string) => {
+    setMakeAndModel(nextModel);
+    if (!subtypeManuallySet) {
+      setSubtype(inferVehicleSubtype(category, nextModel, fuelType));
+    }
+  };
+
+  const handleFuelChange = (nextVal: string) => {
+    const nextFuel = nextVal as FuelType;
+    setFuelType(nextFuel);
+    if (!subtypeManuallySet) {
+      setSubtype(inferVehicleSubtype(category, makeAndModel, nextFuel));
+    }
+  };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -786,13 +880,12 @@ function AddVehicleDialog({
     try {
       await createVehicle({
         clientId,
-        registrationNumber: isNewVehicle
-          ? String(fd.get("registrationNumber") ?? "NEW").trim() || "NEW"
-          : String(fd.get("registrationNumber") ?? "").trim(),
+        registrationNumber: isNewVehicle ? regInput.trim() || "NEW" : regInput.trim(),
         isUnregisteredNew: isNewVehicle,
-        vehicleCategory: String(fd.get("vehicleCategory") ?? "4W_PRIVATE") as VehicleCategory,
-        makeAndModel: String(fd.get("makeAndModel") ?? "").trim(),
-        fuelType: String(fd.get("fuelType") ?? "PETROL") as FuelType,
+        vehicleCategory: category,
+        vehicleSubtype: subtype,
+        makeAndModel: makeAndModel.trim(),
+        fuelType,
         manufacturingYear: parsedYear && Number.isFinite(parsedYear) ? parsedYear : null,
         engineNumber: String(fd.get("engineNumber") ?? "").trim(),
         chassisNumber: String(fd.get("chassisNumber") ?? "").trim(),
@@ -800,7 +893,7 @@ function AddVehicleDialog({
       });
       toast.success("Vehicle added");
       form.reset();
-      setIsNewVehicle(false);
+      resetLocalState();
       onCreated();
       onClose();
     } catch (err) {
@@ -840,6 +933,8 @@ function AddVehicleDialog({
               type="text"
               required={!isNewVehicle}
               maxLength={15}
+              value={regInput}
+              onChange={(e) => setRegInput(e.target.value.toUpperCase())}
               placeholder={isNewVehicle ? "NEW" : "MH12AB1234"}
               className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono uppercase"
             />
@@ -853,7 +948,8 @@ function AddVehicleDialog({
               id="veh-cat"
               name="vehicleCategory"
               ariaLabel="Vehicle Category"
-              defaultValue="4W_PRIVATE"
+              value={category}
+              onChange={handleCategoryChange}
               options={VEHICLE_CATEGORY_OPTIONS}
               className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
             />
@@ -871,7 +967,9 @@ function AddVehicleDialog({
             required
             minLength={2}
             maxLength={120}
-            placeholder="e.g. Maruti Swift VXi / Honda Activa 6G"
+            value={makeAndModel}
+            onChange={(e) => handleModelChange(e.target.value)}
+            placeholder="e.g. Toyota Fortuner / Honda Activa 6G / KTM Duke 390"
             className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
           />
         </div>
@@ -885,7 +983,8 @@ function AddVehicleDialog({
               id="veh-fuel"
               name="fuelType"
               ariaLabel="Fuel Type"
-              defaultValue="PETROL"
+              value={fuelType}
+              onChange={handleFuelChange}
               options={FUEL_TYPE_OPTIONS}
               className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
             />
@@ -900,7 +999,7 @@ function AddVehicleDialog({
               type="number"
               inputMode="numeric"
               min="1970"
-              max="2100"
+              max={MAX_MFG_YEAR}
               onWheel={blurOnWheel}
               placeholder="2023"
               className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
@@ -908,7 +1007,33 @@ function AddVehicleDialog({
           </div>
         </div>
 
+        <VehicleSubtypePreview
+          registrationNumber={regInput}
+          isUnregisteredNew={isNewVehicle}
+          category={category}
+          subtype={subtype}
+          onSubtypeChange={(next) => {
+            setSubtype(next);
+            setSubtypeManuallySet(true);
+          }}
+          makeAndModel={makeAndModel}
+          fuelType={fuelType}
+        />
+
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="veh-engine" className="block text-xs font-semibold text-[var(--text-primary)]">
+              Engine Number
+            </label>
+            <input
+              id="veh-engine"
+              name="engineNumber"
+              type="text"
+              maxLength={40}
+              placeholder="Optional"
+              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono uppercase"
+            />
+          </div>
           <div>
             <label htmlFor="veh-chassis" className="block text-xs font-semibold text-[var(--text-primary)]">
               Chassis Number
@@ -922,25 +1047,26 @@ function AddVehicleDialog({
               className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono uppercase"
             />
           </div>
-          <div>
-            <label htmlFor="veh-financer" className="block text-xs font-semibold text-[var(--text-primary)]">
-              Financer / Hypothecation
-            </label>
-            <input
-              id="veh-financer"
-              name="hypothecationFinancer"
-              type="text"
-              maxLength={120}
-              placeholder="e.g. HDFC Bank"
-              className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
-            />
-          </div>
+        </div>
+
+        <div>
+          <label htmlFor="veh-financer" className="block text-xs font-semibold text-[var(--text-primary)]">
+            Financer / Hypothecation
+          </label>
+          <input
+            id="veh-financer"
+            name="hypothecationFinancer"
+            type="text"
+            maxLength={120}
+            placeholder="e.g. HDFC Bank"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+          />
         </div>
 
         <button
           type="submit"
           disabled={isSaving}
-          className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
+          className="pressable btn-primary-hover inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
         >
           {isSaving ? <PremiumSpinner className="h-4 w-4" /> : null}
           Save Vehicle
@@ -962,21 +1088,58 @@ function EditVehicleDialog({
   const formRef = useRef<HTMLFormElement>(null);
   useFormAriaSync(formRef);
   const [isUnregistered, setIsUnregistered] = useState(false);
+  const [regInput, setRegInput] = useState("");
+  const [category, setCategory] = useState<VehicleCategory>("4W_PRIVATE");
+  const [makeAndModel, setMakeAndModel] = useState("");
+  const [fuelType, setFuelType] = useState<FuelType>("PETROL");
+  const [subtype, setSubtype] = useState<VehicleSubtype>("");
+  const [subtypeManuallySet, setSubtypeManuallySet] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
     if (vehicle) {
       setIsUnregistered(vehicle.isUnregisteredNew);
+      setRegInput(vehicle.isUnregisteredNew ? "" : vehicle.registrationNumber);
+      setCategory(vehicle.vehicleCategory);
+      setMakeAndModel(vehicle.makeAndModel);
+      setFuelType(vehicle.fuelType);
+      const initialSubtype =
+        vehicle.vehicleSubtype ||
+        inferVehicleSubtype(vehicle.vehicleCategory, vehicle.makeAndModel, vehicle.fuelType);
+      setSubtype(initialSubtype);
+      setSubtypeManuallySet(Boolean(vehicle.vehicleSubtype));
     }
   }, [vehicle]);
 
   if (!vehicle) return null;
 
+  const handleCategoryChange = (nextVal: string) => {
+    const nextCat = nextVal as VehicleCategory;
+    setCategory(nextCat);
+    setSubtypeManuallySet(false);
+    setSubtype(inferVehicleSubtype(nextCat, makeAndModel, fuelType));
+  };
+
+  const handleModelChange = (nextModel: string) => {
+    setMakeAndModel(nextModel);
+    if (!subtypeManuallySet) {
+      setSubtype(inferVehicleSubtype(category, nextModel, fuelType));
+    }
+  };
+
+  const handleFuelChange = (nextVal: string) => {
+    const nextFuel = nextVal as FuelType;
+    setFuelType(nextFuel);
+    if (!subtypeManuallySet) {
+      setSubtype(inferVehicleSubtype(category, makeAndModel, nextFuel));
+    }
+  };
+
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (isSaving) return;
     const fd = new FormData(event.currentTarget);
-    const regRaw = String(fd.get("registrationNumber") ?? "").trim();
+    const regRaw = regInput.trim();
     const yearRaw = String(fd.get("manufacturingYear") ?? "").trim();
     const parsedYear = yearRaw ? Number.parseInt(yearRaw, 10) : undefined;
     // Backend clears manufacturing_year to NULL when manufacturingYear === 0.
@@ -994,9 +1157,10 @@ function EditVehicleDialog({
       await updateVehicle(vehicle.id, {
         registrationNumber: isUnregistered ? regRaw || "NEW" : regRaw.toUpperCase(),
         isUnregisteredNew: isUnregistered,
-        vehicleCategory: String(fd.get("vehicleCategory") ?? vehicle.vehicleCategory) as VehicleCategory,
-        makeAndModel: String(fd.get("makeAndModel") ?? "").trim(),
-        fuelType: String(fd.get("fuelType") ?? vehicle.fuelType) as FuelType,
+        vehicleCategory: category,
+        vehicleSubtype: subtype,
+        makeAndModel: makeAndModel.trim(),
+        fuelType,
         manufacturingYear: manufacturingYearPayload,
         engineNumber: String(fd.get("engineNumber") ?? "").trim(),
         chassisNumber: String(fd.get("chassisNumber") ?? "").trim(),
@@ -1047,7 +1211,8 @@ function EditVehicleDialog({
               type="text"
               required={!isUnregistered}
               maxLength={15}
-              defaultValue={vehicle.isUnregisteredNew ? "" : vehicle.registrationNumber}
+              value={regInput}
+              onChange={(e) => setRegInput(e.target.value.toUpperCase())}
               placeholder="MH12AB1234"
               className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 font-mono uppercase"
             />
@@ -1061,7 +1226,8 @@ function EditVehicleDialog({
               id="edit-veh-cat"
               name="vehicleCategory"
               ariaLabel="Vehicle Category"
-              defaultValue={vehicle.vehicleCategory}
+              value={category}
+              onChange={handleCategoryChange}
               options={VEHICLE_CATEGORY_OPTIONS}
               className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
             />
@@ -1079,7 +1245,8 @@ function EditVehicleDialog({
             required
             minLength={2}
             maxLength={120}
-            defaultValue={vehicle.makeAndModel}
+            value={makeAndModel}
+            onChange={(e) => handleModelChange(e.target.value)}
             className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
           />
         </div>
@@ -1093,7 +1260,8 @@ function EditVehicleDialog({
               id="edit-veh-fuel"
               name="fuelType"
               ariaLabel="Fuel Type"
-              defaultValue={vehicle.fuelType}
+              value={fuelType}
+              onChange={handleFuelChange}
               options={FUEL_TYPE_OPTIONS}
               className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-[var(--text-primary)]"
             />
@@ -1108,13 +1276,26 @@ function EditVehicleDialog({
               type="number"
               inputMode="numeric"
               min="1970"
-              max="2100"
+              max={MAX_MFG_YEAR}
               onWheel={blurOnWheel}
               defaultValue={vehicle.manufacturingYear ?? ""}
               className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
             />
           </div>
         </div>
+
+        <VehicleSubtypePreview
+          registrationNumber={regInput}
+          isUnregisteredNew={isUnregistered}
+          category={category}
+          subtype={subtype}
+          onSubtypeChange={(next) => {
+            setSubtype(next);
+            setSubtypeManuallySet(true);
+          }}
+          makeAndModel={makeAndModel}
+          fuelType={fuelType}
+        />
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
@@ -1717,7 +1898,7 @@ function VehiclePoliciesDialog({
                           type="button"
                           onClick={() => setEditingPolicy(pol)}
                           aria-label={`Edit policy ${pol.policyNumber || pol.insurerName}`}
-                          className="pressable inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-slate-700"
+                          className="pressable btn-secondary-hover inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-slate-700"
                         >
                           <Pencil className="h-3.5 w-3.5" />
                           Edit
@@ -1727,7 +1908,7 @@ function VehiclePoliciesDialog({
                             type="button"
                             onClick={() => setPolicyPendingDelete(pol)}
                             aria-label={`Delete policy ${pol.policyNumber || pol.insurerName}`}
-                            className="pressable flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-[#fef2f2] text-[#dc2626]"
+                            className="pressable btn-danger-hover flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-red-200 bg-[#fef2f2] text-[#dc2626]"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>

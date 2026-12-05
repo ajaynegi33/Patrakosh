@@ -45,6 +45,7 @@ type Vehicle struct {
 	RegistrationNumber    string    `json:"registrationNumber"`
 	IsUnregisteredNew     bool      `json:"isUnregisteredNew"`
 	VehicleCategory       string    `json:"vehicleCategory"`
+	VehicleSubtype        string    `json:"vehicleSubtype"`
 	MakeAndModel          string    `json:"makeAndModel"`
 	FuelType              string    `json:"fuelType"`
 	ManufacturingYear     *int      `json:"manufacturingYear,omitempty"`
@@ -114,7 +115,9 @@ type RenewalQueueItem struct {
 	VehicleRegistrationNumber string  `json:"vehicleRegistrationNumber"`
 	IsUnregisteredNew         bool    `json:"isUnregisteredNew"`
 	VehicleCategory           string  `json:"vehicleCategory"`
+	VehicleSubtype            string  `json:"vehicleSubtype"`
 	MakeAndModel              string  `json:"makeAndModel"`
+	FuelType                  string  `json:"fuelType"`
 	ClientID                  string  `json:"clientId"`
 	ClientFullName            string  `json:"clientFullName"`
 	ClientMobileNumber        string  `json:"clientMobileNumber"`
@@ -200,6 +203,7 @@ type CreateVehicleInput struct {
 	RegistrationNumber    string
 	IsUnregisteredNew     bool
 	VehicleCategory       string
+	VehicleSubtype        string
 	MakeAndModel          string
 	FuelType              string
 	ManufacturingYear     *int
@@ -212,6 +216,7 @@ type UpdateVehicleInput struct {
 	RegistrationNumber    *string
 	IsUnregisteredNew     *bool
 	VehicleCategory       *string
+	VehicleSubtype        *string
 	MakeAndModel          *string
 	FuelType              *string
 	ManufacturingYear     *int

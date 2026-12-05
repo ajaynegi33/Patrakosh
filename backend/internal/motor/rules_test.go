@@ -211,3 +211,66 @@ func TestResolveUpdatedPolicyFinancialsAndDateValidation(t *testing.T) {
 		t.Fatalf("expected ErrInvalidDateRange when new start > existing expiry, got %v", err)
 	}
 }
+
+func TestNormalizeVehicleSubtype(t *testing.T) {
+	valid := []struct {
+		cat  string
+		raw  string
+		want string
+	}{
+		{VehicleCategory2W, "scooter", VehicleSubtypeScooter},
+		{VehicleCategory2W, "BIKE", VehicleSubtypeBike},
+		{VehicleCategory2W, "", ""},
+		{VehicleCategoryPCV, "auto", VehicleSubtypeAuto},
+		{VehicleCategoryPCV, "bus", VehicleSubtypeBus},
+		{VehicleCategoryPCV, "taxi", VehicleSubtypeTaxi},
+		{VehicleCategoryMiscD, "tractor", VehicleSubtypeTractor},
+		{VehicleCategoryMiscD, "jcb", VehicleSubtypeJCB},
+		{VehicleCategory4WPrivate, "scooter", ""},
+		{VehicleCategoryGCV, "truck", ""},
+	}
+	for _, tc := range valid {
+		got, err := NormalizeVehicleSubtype(tc.cat, tc.raw)
+		if err != nil {
+			t.Fatalf("NormalizeVehicleSubtype(%q, %q) unexpected error: %v", tc.cat, tc.raw, err)
+		}
+		if got != tc.want {
+			t.Fatalf("NormalizeVehicleSubtype(%q, %q) = %q, want %q", tc.cat, tc.raw, got, tc.want)
+		}
+	}
+
+	invalid := [][2]string{
+		{VehicleCategory2W, "AUTO"},
+		{VehicleCategoryPCV, "BIKE"},
+		{VehicleCategoryMiscD, "SCOOTER"},
+	}
+	for _, tc := range invalid {
+		if _, err := NormalizeVehicleSubtype(tc[0], tc[1]); err == nil {
+			t.Fatalf("NormalizeVehicleSubtype(%q, %q) expected error, got nil", tc[0], tc[1])
+		}
+	}
+}
+
+func TestPolicyTypeSupersedes(t *testing.T) {
+	cases := []struct {
+		newer string
+		older string
+		want  bool
+	}{
+		{PolicyTypeComprehensive, PolicyTypeComprehensive, true},
+		{PolicyTypeComprehensive, PolicyTypeSAOD, true},
+		{PolicyTypeComprehensive, PolicyTypeTPOnly, true},
+		{PolicyTypeSAOD, PolicyTypeSAOD, true},
+		{PolicyTypeSAOD, PolicyTypeComprehensive, true},
+		{PolicyTypeTPOnly, PolicyTypeTPOnly, true},
+		{PolicyTypeTPOnly, PolicyTypeComprehensive, true},
+		// Concurrent SAOD + TP_ONLY policies do not supersede each other.
+		{PolicyTypeSAOD, PolicyTypeTPOnly, false},
+		{PolicyTypeTPOnly, PolicyTypeSAOD, false},
+	}
+	for _, tc := range cases {
+		if got := PolicyTypeSupersedes(tc.newer, tc.older); got != tc.want {
+			t.Fatalf("PolicyTypeSupersedes(%q, %q) = %v, want %v", tc.newer, tc.older, got, tc.want)
+		}
+	}
+}

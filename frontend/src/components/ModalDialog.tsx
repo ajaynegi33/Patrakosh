@@ -85,7 +85,7 @@ export function ModalDialog({
           type="button"
           onClick={onClose}
           aria-label={`Close ${title}`}
-          className="pressable inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-stone-500 hover:bg-stone-100"
+          className="pressable btn-ghost-hover inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-stone-500"
         >
           <X className="h-4 w-4" strokeWidth={1.75} />
         </button>
@@ -131,7 +131,7 @@ export function ConfirmDialog({
             type="button"
             disabled={isLoading}
             onClick={onClose}
-            className="pressable inline-flex h-11 items-center rounded-lg border border-slate-200 px-4 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="pressable btn-secondary-hover inline-flex h-11 items-center rounded-lg border border-slate-200 bg-white px-4 text-sm font-medium text-slate-700 disabled:opacity-50"
           >
             {cancelLabel}
           </button>

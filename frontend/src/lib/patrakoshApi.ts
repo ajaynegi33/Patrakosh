@@ -8,6 +8,7 @@ import { getTodayISTISO } from "./indianFormat";
 
 export type UserRole = "OWNER" | "STAFF";
 export type VehicleCategory = "2W" | "4W_PRIVATE" | "GCV" | "PCV" | "MISC_D";
+export type VehicleSubtype = "" | "BIKE" | "SCOOTER" | "TAXI" | "AUTO" | "BUS" | "TRACTOR" | "JCB";
 export type FuelType = "PETROL" | "DIESEL" | "CNG" | "EV" | "HYBRID" | "LPG";
 export type PolicyType = "COMPREHENSIVE" | "SAOD" | "TP_ONLY";
 export type RenewalStatus = "ACTIVE" | "PENDING" | "CONTACTED" | "QUOTE_SENT" | "RENEWED" | "LOST";
@@ -72,6 +73,7 @@ export interface VehicleRecord {
   registrationNumber: string;
   isUnregisteredNew: boolean;
   vehicleCategory: VehicleCategory;
+  vehicleSubtype?: VehicleSubtype;
   makeAndModel: string;
   fuelType: FuelType;
   manufacturingYear?: number | null;
@@ -131,7 +133,9 @@ export interface RenewalQueueItem extends PolicyRecord {
   vehicleRegistrationNumber: string;
   isUnregisteredNew: boolean;
   vehicleCategory: VehicleCategory;
+  vehicleSubtype?: VehicleSubtype;
   makeAndModel: string;
+  fuelType?: FuelType;
   clientId: string;
   clientFullName: string;
   clientMobileNumber: string;
@@ -364,6 +368,7 @@ export function createVehicle(payload: {
   registrationNumber: string;
   isUnregisteredNew?: boolean;
   vehicleCategory: VehicleCategory;
+  vehicleSubtype?: VehicleSubtype;
   makeAndModel: string;
   fuelType?: FuelType;
   manufacturingYear?: number | null;
@@ -387,6 +392,7 @@ export function updateVehicle(
     registrationNumber: string;
     isUnregisteredNew: boolean;
     vehicleCategory: VehicleCategory;
+    vehicleSubtype: VehicleSubtype;
     makeAndModel: string;
     fuelType: FuelType;
     manufacturingYear: number;
@@ -619,6 +625,7 @@ export interface ParsedImportRow {
   registrationNumber: string;
   isUnregisteredNew: boolean;
   vehicleCategory: VehicleCategory;
+  vehicleSubtype?: VehicleSubtype;
   makeAndModel: string;
   insurerName: string;
   policyType: PolicyType;

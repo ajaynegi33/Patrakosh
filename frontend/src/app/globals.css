@@ -6,6 +6,7 @@
   [role="tab"]:not([aria-disabled="true"]),
   [role="option"]:not([aria-disabled="true"]),
   [role="radio"]:not([aria-disabled="true"]),
+  [role="combobox"]:not([aria-disabled="true"]),
   a[href],
   summary,
   input[type="checkbox"]:not(:disabled),
@@ -199,9 +200,14 @@ a,
   max-width: 65ch;
 }
 
-/* Instant pointer-down press feedback (GPU-only transform) */
+/* Instant pointer-down press feedback (GPU-only transform + smooth semantic color hover) */
 .pressable {
-  transition: transform 140ms var(--ease-out), background-color 140ms ease, border-color 140ms ease;
+  transition:
+    transform 140ms var(--ease-out),
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    box-shadow 140ms ease;
 }
 
 .pressable:active {
@@ -224,8 +230,52 @@ a,
     color: #111827;
   }
 
-  .btn-primary-hover:hover {
+  .btn-primary-hover:hover:not(:disabled) {
     background-color: var(--brand-primary-hover);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+  }
+
+  .btn-secondary-hover:hover:not(:disabled) {
+    background-color: #f3f4f6;
+    border-color: #cbd5e1;
+    color: #111827;
+  }
+
+  .btn-danger-hover:hover:not(:disabled) {
+    background-color: #dc2626;
+    border-color: #dc2626;
+    color: #ffffff;
+  }
+
+  .btn-whatsapp-hover:hover:not(:disabled) {
+    background-color: #15803d;
+  }
+
+  .btn-amber-hover:hover:not(:disabled) {
+    background-color: #fef3c7;
+    border-color: #f59e0b;
+    color: #78350f;
+  }
+
+  .btn-ghost-hover:hover:not(:disabled) {
+    background-color: #f3f4f6;
+    color: #111827;
+  }
+
+  .copy-chip-hover:hover:not(:disabled) {
+    background-color: #ecfdf5;
+    border-color: #a7f3d0;
+    color: #065f46;
+  }
+
+  .link-hover {
+    transition: color 140ms ease;
+  }
+
+  .link-hover:hover {
+    color: #111827;
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
 }
 

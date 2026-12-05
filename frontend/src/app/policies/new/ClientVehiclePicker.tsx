@@ -7,7 +7,10 @@ import { SelectField } from "@/components/Dropdown";
 import { HumanAvatar } from "@/components/HumanAvatar";
 import { PremiumSpinner, ShimmerBox } from "@/components/LoadingPrimitives";
 import { ModalDialog } from "@/components/ModalDialog";
+import { IndianNumberPlate } from "@/components/IndianNumberPlate";
 import { VehicleIcon } from "@/components/VehicleIcon";
+import { VehicleSubtypePreview } from "@/components/VehicleSubtypePreview";
+import { inferVehicleSubtype } from "@/lib/vehicleIconResolver";
 import {
   formatCategoryLabel,
   formatIndianDate,
@@ -21,6 +24,7 @@ import {
   type ClientListItem,
   type FuelType,
   type VehicleCategory,
+  type VehicleSubtype,
   type VehicleWithLatestPolicy,
 } from "@/lib/patrakoshApi";
 import { useFormAriaSync } from "@/lib/useFormAriaSync";
@@ -159,7 +163,7 @@ export function ClientVehiclePicker({
               setDropdownOpen(true);
             }}
             aria-label="Change selected client"
-            className="pressable inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-zinc-700"
+            className="pressable btn-secondary-hover inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-zinc-700"
           >
             Change
           </button>
@@ -169,17 +173,20 @@ export function ClientVehiclePicker({
           <div className="flex min-w-0 items-center gap-2.5">
             <VehicleIcon
               category={selectedVehicle.vehicleCategory}
+              subtype={selectedVehicle.vehicleSubtype}
+              fuelType={selectedVehicle.fuelType}
               makeAndModel={selectedVehicle.makeAndModel}
               size={46}
             />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="rounded border border-zinc-300 bg-white px-1.5 py-0.5 font-mono text-xs font-bold text-[var(--text-primary)]">
-                  {formatVehiclePlate(
-                    selectedVehicle.registrationNumber,
-                    selectedVehicle.isUnregisteredNew,
-                  )}
-                </span>
+                <IndianNumberPlate
+                  registrationNumber={selectedVehicle.registrationNumber}
+                  isUnregisteredNew={selectedVehicle.isUnregisteredNew}
+                  category={selectedVehicle.vehicleCategory}
+                  fuelType={selectedVehicle.fuelType}
+                  size="sm"
+                />
                 <span className="text-[11px] font-medium text-zinc-500">
                   {formatCategoryLabel(selectedVehicle.vehicleCategory)}
                 </span>
@@ -193,7 +200,7 @@ export function ClientVehiclePicker({
             type="button"
             onClick={() => setIsChangingVehicle(true)}
             aria-label="Change selected vehicle"
-            className="pressable inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-zinc-700"
+            className="pressable btn-secondary-hover inline-flex min-h-9 shrink-0 items-center rounded-lg border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-zinc-700"
           >
             Change
           </button>
@@ -470,14 +477,20 @@ export function ClientVehiclePicker({
                   <div className="flex min-w-0 flex-1 items-center gap-2.5">
                     <VehicleIcon
                       category={v.vehicleCategory}
+                      subtype={v.vehicleSubtype}
+                      fuelType={v.fuelType}
                       makeAndModel={v.makeAndModel}
                       size={44}
                     />
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="rounded border border-zinc-300 bg-white px-1.5 py-0.5 font-mono text-xs font-bold text-[var(--text-primary)]">
-                          {formatVehiclePlate(v.registrationNumber, v.isUnregisteredNew)}
-                        </span>
+                        <IndianNumberPlate
+                          registrationNumber={v.registrationNumber}
+                          isUnregisteredNew={v.isUnregisteredNew}
+                          category={v.vehicleCategory}
+                          fuelType={v.fuelType}
+                          size="sm"
+                        />
                         <span className="text-[11px] font-medium text-zinc-500">
                           {formatCategoryLabel(v.vehicleCategory)}
                         </span>
@@ -682,29 +695,65 @@ export function QuickAddVehicleModal({
   const formRef = useRef<HTMLFormElement>(null);
   useFormAriaSync(formRef);
   const [isNewVehicle, setIsNewVehicle] = useState(false);
+  const [regInput, setRegInput] = useState("");
+  const [category, setCategory] = useState<VehicleCategory>("4W_PRIVATE");
+  const [makeAndModel, setMakeAndModel] = useState("");
+  const [fuelType, setFuelType] = useState<FuelType>("PETROL");
+  const [subtype, setSubtype] = useState<VehicleSubtype>("");
+  const [subtypeManuallySet, setSubtypeManuallySet] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  const resetLocalState = () => {
+    setIsNewVehicle(false);
+    setRegInput("");
+    setCategory("4W_PRIVATE");
+    setMakeAndModel("");
+    setFuelType("PETROL");
+    setSubtype("");
+    setSubtypeManuallySet(false);
+  };
+
+  const handleCategoryChange = (nextVal: string) => {
+    const nextCat = nextVal as VehicleCategory;
+    setCategory(nextCat);
+    setSubtypeManuallySet(false);
+    setSubtype(inferVehicleSubtype(nextCat, makeAndModel, fuelType));
+  };
+
+  const handleModelChange = (nextModel: string) => {
+    setMakeAndModel(nextModel);
+    if (!subtypeManuallySet) {
+      setSubtype(inferVehicleSubtype(category, nextModel, fuelType));
+    }
+  };
+
+  const handleFuelChange = (nextVal: string) => {
+    const nextFuel = nextVal as FuelType;
+    setFuelType(nextFuel);
+    if (!subtypeManuallySet) {
+      setSubtype(inferVehicleSubtype(category, makeAndModel, nextFuel));
+    }
+  };
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     event.stopPropagation();
     if (isSaving) return;
     const form = event.currentTarget;
-    const fd = new FormData(form);
     setIsSaving(true);
     try {
       const res = await createVehicle({
         clientId,
-        registrationNumber: isNewVehicle
-          ? String(fd.get("registrationNumber") ?? "NEW").trim() || "NEW"
-          : String(fd.get("registrationNumber") ?? "").trim(),
+        registrationNumber: isNewVehicle ? regInput.trim() || "NEW" : regInput.trim(),
         isUnregisteredNew: isNewVehicle,
-        vehicleCategory: String(fd.get("vehicleCategory") ?? "4W_PRIVATE") as VehicleCategory,
-        makeAndModel: String(fd.get("makeAndModel") ?? "").trim(),
-        fuelType: String(fd.get("fuelType") ?? "PETROL") as FuelType,
+        vehicleCategory: category,
+        vehicleSubtype: subtype,
+        makeAndModel: makeAndModel.trim(),
+        fuelType,
       });
       toast.success("Vehicle added");
       form.reset();
-      setIsNewVehicle(false);
+      resetLocalState();
       onCreated(res.vehicle.id);
       onClose();
     } catch (err) {
@@ -749,6 +798,8 @@ export function QuickAddVehicleModal({
               type="text"
               required={!isNewVehicle}
               maxLength={15}
+              value={regInput}
+              onChange={(e) => setRegInput(e.target.value.toUpperCase())}
               data-error="qv-rc-error"
               placeholder={isNewVehicle ? "NEW" : "MH12AB1234"}
               className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2 font-mono uppercase"
@@ -766,7 +817,8 @@ export function QuickAddVehicleModal({
               id="qv-cat"
               name="vehicleCategory"
               ariaLabel="Category"
-              defaultValue="4W_PRIVATE"
+              value={category}
+              onChange={handleCategoryChange}
               options={[
                 { value: "2W", label: "2-Wheeler" },
                 { value: "4W_PRIVATE", label: "Private Car" },
@@ -791,8 +843,10 @@ export function QuickAddVehicleModal({
               required
               minLength={2}
               maxLength={120}
+              value={makeAndModel}
+              onChange={(e) => handleModelChange(e.target.value)}
               data-error="qv-model-error"
-              placeholder="Hyundai Creta SX"
+              placeholder="Toyota Fortuner / Honda Activa 6G"
               className="mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2"
             />
             <p id="qv-model-error" className="field-error-msg">
@@ -808,7 +862,8 @@ export function QuickAddVehicleModal({
               id="qv-fuel"
               name="fuelType"
               ariaLabel="Fuel"
-              defaultValue="PETROL"
+              value={fuelType}
+              onChange={handleFuelChange}
               options={[
                 { value: "PETROL", label: "Petrol" },
                 { value: "DIESEL", label: "Diesel" },
@@ -821,6 +876,19 @@ export function QuickAddVehicleModal({
             />
           </div>
         </div>
+
+        <VehicleSubtypePreview
+          registrationNumber={regInput}
+          isUnregisteredNew={isNewVehicle}
+          category={category}
+          subtype={subtype}
+          onSubtypeChange={(next) => {
+            setSubtype(next);
+            setSubtypeManuallySet(true);
+          }}
+          makeAndModel={makeAndModel}
+          fuelType={fuelType}
+        />
 
         <button
           type="submit"

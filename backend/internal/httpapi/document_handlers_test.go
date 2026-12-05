@@ -75,6 +75,7 @@ func TestDocumentHandlersValidationUIDAISpoofProtectionAndRBAC(t *testing.T) {
 
 	validHash := strings.Repeat("b", 64)
 	validClient := "33333333-3333-3333-3333-333333333333"
+	validVehicle := "55555555-5555-5555-5555-555555555555"
 
 	// 2. Unsupported MIME type -> 400
 	badMime := `{"clientId":"` + validClient + `","documentType":"PAN","originalFileName":"virus.exe","mimeType":"application/x-msdownload","compressedSizeBytes":1024,"sha256Hash":"` + validHash + `"}`
@@ -82,8 +83,23 @@ func TestDocumentHandlersValidationUIDAISpoofProtectionAndRBAC(t *testing.T) {
 		t.Fatalf("expected 400 for disallowed MIME type, got %d", rec.Code)
 	}
 
+	// 2b. Vehicle-only document (RC_FRONT) without vehicleId -> 400
+	rcWithoutVehicle := `{"clientId":"` + validClient + `","documentType":"RC_FRONT","originalFileName":"rc.webp","mimeType":"image/webp","compressedSizeBytes":150000,"sha256Hash":"` + validHash + `"}`
+	if rec := doJSONRequest(mux, http.MethodPost, "/api/v1/documents/presign-upload", rcWithoutVehicle, ownerToken); rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for RC_FRONT without vehicleId, got %d", rec.Code)
+	}
+
+	// 2c. Client KYC document (PAN) strips stray vehicleId cleanly during validation
+	meta, err := validateDocumentMetadata(&validClient, &validVehicle, nil, "PAN", "pan.webp", "image/webp", 150000, validHash, nil, false)
+	if err != nil {
+		t.Fatalf("expected valid PAN metadata, got error: %v", err)
+	}
+	if meta.vehicleID != nil {
+		t.Fatalf("expected vehicleID to be cleared for client KYC document PAN, got %v", *meta.vehicleID)
+	}
+
 	// 3. Oversized image (>2 MiB) -> 400
-	hugeImage := `{"clientId":"` + validClient + `","documentType":"RC_FRONT","originalFileName":"rc.webp","mimeType":"image/webp","compressedSizeBytes":3000000,"sha256Hash":"` + validHash + `"}`
+	hugeImage := `{"clientId":"` + validClient + `","vehicleId":"` + validVehicle + `","documentType":"RC_FRONT","originalFileName":"rc.webp","mimeType":"image/webp","compressedSizeBytes":3000000,"sha256Hash":"` + validHash + `"}`
 	if rec := doJSONRequest(mux, http.MethodPost, "/api/v1/documents/presign-upload", hugeImage, ownerToken); rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for >2 MiB image, got %d", rec.Code)
 	}
