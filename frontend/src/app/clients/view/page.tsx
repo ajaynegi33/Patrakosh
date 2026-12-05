@@ -62,6 +62,7 @@ import {
   type VehicleSubtype,
   type VehicleWithLatestPolicy,
 } from "@/lib/patrakoshApi";
+import { stripOdOnlyAddons } from "@/lib/motorAddons";
 import {
   calculatePolicyPremium,
   validatePolicyPremiumForm,
@@ -475,10 +476,17 @@ function ClientDetailViewContent() {
               ) : (
                 <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                   {visibleVehicles.map((vehicle) => {
-              const latestBadge = vehicle.latestPolicy
-                ? getPolicyStatusBadge(vehicle.latestPolicy)
-                : null;
-              return (
+                    const cardPolicies =
+                      vehicle.activePolicies && vehicle.activePolicies.length > 0
+                        ? vehicle.activePolicies
+                        : vehicle.latestPolicy
+                          ? [vehicle.latestPolicy]
+                          : [];
+                    const distinctInsurers = new Set(
+                      cardPolicies.map((p) => p.insurerName.trim().toLowerCase()).filter(Boolean),
+                    ).size;
+                    const isSplitCover = cardPolicies.length > 1;
+                    return (
                 <article
                   key={vehicle.id}
                   className="flex min-w-0 flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3.5"
@@ -552,33 +560,59 @@ function ClientDetailViewContent() {
                       </div>
                     ) : null}
 
-                    {vehicle.latestPolicy ? (
-                      <div className="mt-2.5 rounded-lg border border-[var(--border-subtle)] bg-white p-2.5 text-xs">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex min-w-0 flex-1 items-center gap-1.5">
-                            <span
-                              title={vehicle.latestPolicy.insurerName}
-                              className="min-w-0 truncate font-semibold text-[var(--text-primary)]"
-                            >
-                              {vehicle.latestPolicy.insurerName}
+                    {cardPolicies.length > 0 ? (
+                      <div className="mt-2.5 space-y-1.5">
+                        {isSplitCover ? (
+                          <div className="flex items-center justify-between gap-2 px-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#047857]">
+                            <span>
+                              Split Cover ·{" "}
+                              {distinctInsurers > 1
+                                ? `${distinctInsurers} Insurers`
+                                : `${cardPolicies.length} Active Policies`}
                             </span>
-                            {latestBadge ? (
-                              <span
-                                className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold ${latestBadge.className}`}
-                              >
-                                {latestBadge.label}
-                              </span>
-                            ) : null}
+                            <span className="tabular-figures text-[var(--text-secondary)]">
+                              Total{" "}
+                              {formatINR(
+                                cardPolicies.reduce((sum, p) => sum + p.grossPremiumInr, 0),
+                              )}
+                            </span>
                           </div>
-                          <span className="tabular-figures shrink-0 whitespace-nowrap font-bold text-[var(--text-primary)]">
-                            {formatINR(vehicle.latestPolicy.grossPremiumInr)}
-                          </span>
-                        </div>
-                        <p className="tabular-figures mt-0.5 text-[11px] text-[var(--text-secondary)]">
-                          {formatPolicyTypeLabel(vehicle.latestPolicy.policyType)} · Expires{" "}
-                          {formatIndianDate(vehicle.latestPolicy.policyExpiryDate)} · NCB{" "}
-                          {vehicle.latestPolicy.noClaimBonusPercent}%
-                        </p>
+                        ) : null}
+                        {cardPolicies.map((pol) => {
+                          const polBadge = getPolicyStatusBadge(pol);
+                          return (
+                            <div
+                              key={pol.id}
+                              className="rounded-lg border border-[var(--border-subtle)] bg-white p-2.5 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                                  <span
+                                    title={pol.insurerName}
+                                    className="min-w-0 truncate font-semibold text-[var(--text-primary)]"
+                                  >
+                                    {pol.insurerName}
+                                  </span>
+                                  <span
+                                    className={`shrink-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold ${polBadge.className}`}
+                                  >
+                                    {polBadge.label}
+                                  </span>
+                                </div>
+                                <span className="tabular-figures shrink-0 whitespace-nowrap font-bold text-[var(--text-primary)]">
+                                  {formatINR(pol.grossPremiumInr)}
+                                </span>
+                              </div>
+                              <p className="tabular-figures mt-0.5 text-[11px] text-[var(--text-secondary)]">
+                                {formatPolicyTypeLabel(pol.policyType)} · Expires{" "}
+                                {formatIndianDate(pol.policyExpiryDate)}
+                                {pol.policyType !== "TP_ONLY"
+                                  ? ` · NCB ${pol.noClaimBonusPercent}%`
+                                  : ""}
+                              </p>
+                            </div>
+                          );
+                        })}
                       </div>
                     ) : (
                       <p className="mt-2 text-xs text-amber-800">No policy recorded yet.</p>
@@ -1633,10 +1667,18 @@ function EditPolicyForm({
             ariaLabel="Policy Type"
             value={policyType}
             onChange={(val) => {
-              setPolicyType(val as PolicyType);
+              const nextType = val as PolicyType;
+              setPolicyType(nextType);
               if (isCustomGst) {
                 setIsCustomGst(false);
                 setCustomGstInput("");
+              }
+              if (nextType === "TP_ONLY") {
+                const { next, removed } = stripOdOnlyAddons(selectedAddons);
+                if (removed.length > 0) {
+                  setSelectedAddons(next);
+                  toast.info(`Removed ${removed.length} OD-only add-on(s) not applicable to Third-Party`);
+                }
               }
             }}
             options={POLICY_TYPE_OPTIONS}

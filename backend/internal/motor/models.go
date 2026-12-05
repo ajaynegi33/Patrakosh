@@ -113,7 +113,8 @@ type Policy struct {
 
 type VehicleWithLatestPolicy struct {
 	Vehicle
-	LatestPolicy *Policy `json:"latestPolicy,omitempty"`
+	LatestPolicy   *Policy  `json:"latestPolicy,omitempty"`
+	ActivePolicies []Policy `json:"activePolicies"`
 }
 
 type ClientDetail struct {

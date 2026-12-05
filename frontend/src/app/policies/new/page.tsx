@@ -14,6 +14,7 @@ import {
   getTodayISTISO,
   INDIAN_MOTOR_INSURERS,
 } from "@/lib/indianFormat";
+import { stripOdOnlyAddons } from "@/lib/motorAddons";
 import {
   calculatePolicyPremium,
   validatePolicyPremiumForm,
@@ -81,6 +82,11 @@ function NewPolicyFormContent() {
   const searchParams = useSearchParams();
   const preselectedClientId = searchParams.get("clientId") ?? "";
   const preselectedVehicleId = searchParams.get("vehicleId") ?? "";
+  const rawPreselectedType = (searchParams.get("policyType") ?? "").toUpperCase();
+  const initialPolicyType: PolicyType =
+    rawPreselectedType === "SAOD" || rawPreselectedType === "TP_ONLY"
+      ? rawPreselectedType
+      : "COMPREHENSIVE";
 
   const formRef = useRef<HTMLFormElement>(null);
   const clientSectionRef = useRef<HTMLElement>(null);
@@ -103,7 +109,7 @@ function NewPolicyFormContent() {
   const [quickClientInitialQuery, setQuickClientInitialQuery] = useState("");
   const [quickVehicleOpen, setQuickVehicleOpen] = useState(false);
 
-  const [policyType, setPolicyType] = useState<PolicyType>("COMPREHENSIVE");
+  const [policyType, setPolicyType] = useState<PolicyType>(initialPolicyType);
   const [insurerName, setInsurerName] = useState("");
   const [initialTodayISO] = useState(() => getTodayISTISO());
   const [startDate, setStartDate] = useState(initialTodayISO);
@@ -203,9 +209,21 @@ function NewPolicyFormContent() {
   } = premiumCalc;
 
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) ?? null;
-  const prevPolicy = selectedVehicle?.latestPolicy ?? null;
+  const activeVehiclePolicies = selectedVehicle?.activePolicies ?? [];
+  const pairedTpPolicy = activeVehiclePolicies.find((p) => p.policyType === "TP_ONLY") ?? null;
+  const pairedSaodPolicy = activeVehiclePolicies.find((p) => p.policyType === "SAOD") ?? null;
+  const prevPolicy =
+    activeVehiclePolicies.find((p) => p.policyType === policyType) ??
+    selectedVehicle?.latestPolicy ??
+    null;
   const isGcvVehicle = selectedVehicle?.vehicleCategory === "GCV";
   const isTwoWheeler = selectedVehicle?.vehicleCategory === "2W";
+
+  useEffect(() => {
+    if (isSaod && pairedTpPolicy && !tpExpiryDate) {
+      setTpExpiryDate(pairedTpPolicy.policyExpiryDate);
+    }
+  }, [isSaod, pairedTpPolicy, tpExpiryDate]);
 
   const applyGcvGst12 = () => {
     setGstOverride(String(gcvRecommendedGst));
@@ -215,6 +233,13 @@ function NewPolicyFormContent() {
     setPolicyType(nextType);
     if (gstOverride.trim() !== "") {
       setGstOverride("");
+    }
+    if (nextType === "TP_ONLY") {
+      const { next, removed } = stripOdOnlyAddons(selectedAddons);
+      if (removed.length > 0) {
+        setSelectedAddons(next);
+        toast.info(`Removed ${removed.length} OD-only add-on(s) not applicable to Third-Party`);
+      }
     }
   };
 
@@ -283,7 +308,31 @@ function NewPolicyFormContent() {
         gstAmountInr: isCustomGst ? gstNum : undefined,
         followupNotes: String(fd.get("followupNotes") ?? "").trim(),
       });
-      toast.success("Policy saved");
+      if (policyType === "SAOD" && !pairedTpPolicy) {
+        toast.success("Standalone OD policy saved", {
+          description: "Need to record Third-Party cover from another insurer?",
+          action: {
+            label: "Add Third-Party →",
+            onClick: () =>
+              router.push(
+                `/policies/new?clientId=${encodeURIComponent(selectedClientId)}&vehicleId=${encodeURIComponent(selectedVehicleId)}&policyType=TP_ONLY`,
+              ),
+          },
+        });
+      } else if (policyType === "TP_ONLY" && !pairedSaodPolicy) {
+        toast.success("Third-Party policy saved", {
+          description: "Need to record Standalone OD from another insurer?",
+          action: {
+            label: "Add Standalone OD →",
+            onClick: () =>
+              router.push(
+                `/policies/new?clientId=${encodeURIComponent(selectedClientId)}&vehicleId=${encodeURIComponent(selectedVehicleId)}&policyType=SAOD`,
+              ),
+          },
+        });
+      } else {
+        toast.success("Policy saved");
+      }
       router.push(`/clients/view?id=${encodeURIComponent(selectedClientId)}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Unable to save policy. Try again.");
@@ -431,6 +480,24 @@ function NewPolicyFormContent() {
                   );
                 })}
               </div>
+              <p className="mt-1.5 text-[11px] text-[var(--text-secondary)]">
+                Different companies for OD &amp; TP? Save <strong>Standalone OD</strong> for one
+                insurer and <strong>Third-Party</strong> for the other — both stay active together.
+              </p>
+              {isSaod && pairedTpPolicy ? (
+                <div className="mt-2 rounded-xl border border-emerald-200 bg-[#ecfdf5]/70 px-3 py-2 text-xs text-[#047857]">
+                  Paired with active <strong>Third-Party</strong> from{" "}
+                  <strong>{pairedTpPolicy.insurerName}</strong> (expires{" "}
+                  {formatIndianDate(pairedTpPolicy.policyExpiryDate)}).
+                </div>
+              ) : null}
+              {isTpOnly && pairedSaodPolicy ? (
+                <div className="mt-2 rounded-xl border border-emerald-200 bg-[#ecfdf5]/70 px-3 py-2 text-xs text-[#047857]">
+                  Paired with active <strong>Standalone OD</strong> from{" "}
+                  <strong>{pairedSaodPolicy.insurerName}</strong> (expires{" "}
+                  {formatIndianDate(pairedSaodPolicy.policyExpiryDate)}).
+                </div>
+              ) : null}
             </div>
 
             {/* Insurer + Policy Number */}

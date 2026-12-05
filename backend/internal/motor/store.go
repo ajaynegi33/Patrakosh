@@ -822,10 +822,55 @@ func (s *Store) GetClientDetail(ctx context.Context, clientID string, todayIST t
 			enrichPolicy(p, *startDate, *expiryDate, tpExpiry, nextFollowup, todayIST)
 			v.LatestPolicy = p
 		}
+		v.ActivePolicies = make([]Policy, 0)
 		detail.Vehicles = append(detail.Vehicles, v)
 	}
 	if err := rows.Err(); err != nil {
 		return ClientDetail{}, fmt.Errorf("iterate client vehicles: %w", err)
+	}
+
+	// Batch-load all open (non-RENEWED, non-LOST) policies for every vehicle in one query so
+	// concurrent split-insurer policies (e.g. SAOD from Company A + TP_ONLY from Company B) both render.
+	if len(detail.Vehicles) > 0 {
+		vehicleIndexByID := make(map[string]int, len(detail.Vehicles))
+		vehicleIDs := make([]string, 0, len(detail.Vehicles))
+		for i := range detail.Vehicles {
+			vehicleIndexByID[detail.Vehicles[i].ID] = i
+			vehicleIDs = append(vehicleIDs, detail.Vehicles[i].ID)
+		}
+
+		const activePoliciesSQL = `
+			SELECT
+				id, vehicle_id, previous_policy_id, insurer_name, policy_number, policy_type,
+				policy_start_date, policy_expiry_date, third_party_expiry_date,
+				insured_declared_value_inr::float8, no_claim_bonus_percent, claim_taken_previous_year,
+				addons, own_damage_premium_inr::float8, third_party_premium_inr::float8,
+				net_premium_inr::float8, gst_amount_inr::float8, gross_premium_inr::float8,
+				renewal_status, next_followup_date, last_whatsapp_reminded_at, followup_notes,
+				created_at, updated_at
+			FROM policies
+			WHERE vehicle_id = ANY($1::uuid[])
+			  AND renewal_status NOT IN ('RENEWED', 'LOST')
+			ORDER BY policy_expiry_date ASC, created_at DESC
+		`
+		activeRows, activeErr := s.pool.Query(ctx, activePoliciesSQL, vehicleIDs)
+		if activeErr != nil {
+			return ClientDetail{}, fmt.Errorf("load active vehicle policies: %w", activeErr)
+		}
+		defer activeRows.Close()
+
+		for activeRows.Next() {
+			p, scanErr := scanPolicyRow(activeRows, todayIST)
+			if scanErr != nil {
+				return ClientDetail{}, fmt.Errorf("scan active vehicle policy: %w", scanErr)
+			}
+			if idx, ok := vehicleIndexByID[p.VehicleID]; ok {
+				detail.Vehicles[idx].ActivePolicies = append(detail.Vehicles[idx].ActivePolicies, p)
+			}
+		}
+		if err := activeRows.Err(); err != nil {
+			return ClientDetail{}, fmt.Errorf("iterate active vehicle policies: %w", err)
+		}
 	}
 
 	_ = s.pool.QueryRow(
@@ -1422,11 +1467,13 @@ func (s *Store) UpdatePolicy(ctx context.Context, policyID string, input UpdateP
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var existing ExistingPolicyState
+	var existingAddons []string
 	err = tx.QueryRow(
 		ctx,
 		`SELECT policy_type, policy_start_date, policy_expiry_date, third_party_expiry_date,
 		        own_damage_premium_inr::float8, third_party_premium_inr::float8,
-		        net_premium_inr::float8, gst_amount_inr::float8, gross_premium_inr::float8
+		        net_premium_inr::float8, gst_amount_inr::float8, gross_premium_inr::float8,
+		        addons
 		 FROM policies WHERE id = $1 FOR UPDATE`,
 		policyID,
 	).Scan(
@@ -1439,6 +1486,7 @@ func (s *Store) UpdatePolicy(ctx context.Context, policyID string, input UpdateP
 		&existing.NetPremiumINR,
 		&existing.GSTAmountINR,
 		&existing.GrossPremiumINR,
+		&existingAddons,
 	)
 	if err != nil {
 		return Policy{}, mapPGError(err)
@@ -1451,6 +1499,11 @@ func (s *Store) UpdatePolicy(ctx context.Context, policyID string, input UpdateP
 	financials, err := ResolveUpdatedPolicyFinancials(existing, input)
 	if err != nil {
 		return Policy{}, err
+	}
+
+	finalPolicyType := existing.PolicyType
+	if input.PolicyType != nil && strings.TrimSpace(*input.PolicyType) != "" {
+		finalPolicyType = strings.ToUpper(strings.TrimSpace(*input.PolicyType))
 	}
 
 	sets := make([]string, 0, 18)
@@ -1495,7 +1548,10 @@ func (s *Store) UpdatePolicy(ctx context.Context, policyID string, input UpdateP
 		sets = append(sets, fmt.Sprintf("claim_taken_previous_year = $%d", len(args)))
 	}
 	if input.HasAddons {
-		args = append(args, input.Addons)
+		args = append(args, FilterAddonsForPolicyType(finalPolicyType, input.Addons))
+		sets = append(sets, fmt.Sprintf("addons = $%d", len(args)))
+	} else if finalPolicyType == PolicyTypeTPOnly && existing.PolicyType != PolicyTypeTPOnly && len(existingAddons) > 0 {
+		args = append(args, FilterAddonsForPolicyType(PolicyTypeTPOnly, existingAddons))
 		sets = append(sets, fmt.Sprintf("addons = $%d", len(args)))
 	}
 	if financials.Updated {
@@ -1693,9 +1749,7 @@ func (s *Store) RenewPolicy(ctx context.Context, oldPolicyID string, input Renew
 	if input.HasAddons {
 		addons = input.Addons
 	}
-	if addons == nil {
-		addons = []string{}
-	}
+	addons = FilterAddonsForPolicyType(policyType, addons)
 
 	odINR, tpINR := NormalizePolicyPremiumComponents(policyType, input.OwnDamagePremiumINR, input.ThirdPartyPremiumINR)
 	netINR, gstINR, grossINR, err := ComputePremiumTotals(

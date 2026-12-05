@@ -54,6 +54,61 @@ export const EXTENDED_INDIAN_ADDONS = [
   "Pay As You Drive (PAYD)",
 ] as const;
 
+const OD_ONLY_ADDON_KEYS = new Set<string>([
+  "zero dep",
+  "zero depreciation",
+  "depreciation waiver",
+  "engine protect",
+  "rsa",
+  "roadside assistance",
+  "rti",
+  "return to invoice",
+  "return to invoice (rti)",
+  "consumables",
+  "key cover",
+  "key replacement",
+  "tyre & rim protect",
+  "tyre protect",
+  "rim damage cover",
+  "ncb protect",
+  "loss of personal belongings",
+  "imt-23",
+  "imt 23",
+  "battery & charger protect",
+  "ev motor & cable cover",
+  "daily allowance",
+  "emi protector",
+  "hydrostatic lock",
+  "windshield / glass cover",
+  "outstation emergency cover",
+  "emergency transport & hotel",
+  "repair of glass, fiber & plastic",
+  "pay as you drive (payd)",
+  "towing charges",
+]);
+
+/**
+ * Strips Own-Damage-only add-ons when switching a policy to Third-Party Only (TP_ONLY),
+ * preserving TP-valid riders (CPA Cover, Paid Driver, Unnamed Passenger, CNG/LPG Kit TP, etc.).
+ */
+export function stripOdOnlyAddons(addons: readonly string[]): {
+  next: string[];
+  removed: string[];
+} {
+  const next: string[] = [];
+  const removed: string[] = [];
+  for (const tag of addons) {
+    const key = tag.trim().toLowerCase();
+    if (!key) continue;
+    if (OD_ONLY_ADDON_KEYS.has(key)) {
+      removed.push(tag);
+    } else {
+      next.push(tag);
+    }
+  }
+  return { next, removed };
+}
+
 export function hasAddonCaseInsensitive(list: readonly string[], tag: string): boolean {
   const key = tag.trim().toLowerCase();
   if (!key) return false;

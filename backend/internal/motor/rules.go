@@ -371,6 +371,65 @@ func ResolveUpdatedPolicyFinancials(existing ExistingPolicyState, input UpdatePo
 	}, nil
 }
 
+// odOnlyAddonKeys lists Own-Damage-only Indian motor add-ons that are not valid on a TP_ONLY policy.
+var odOnlyAddonKeys = map[string]struct{}{
+	"zero dep":                        {},
+	"zero depreciation":               {},
+	"depreciation waiver":             {},
+	"engine protect":                  {},
+	"rsa":                             {},
+	"roadside assistance":             {},
+	"rti":                             {},
+	"return to invoice":               {},
+	"return to invoice (rti)":         {},
+	"consumables":                     {},
+	"key cover":                       {},
+	"key replacement":                 {},
+	"tyre & rim protect":              {},
+	"tyre protect":                    {},
+	"rim damage cover":                {},
+	"ncb protect":                     {},
+	"loss of personal belongings":     {},
+	"imt-23":                          {},
+	"imt 23":                          {},
+	"battery & charger protect":       {},
+	"ev motor & cable cover":          {},
+	"daily allowance":                 {},
+	"emi protector":                   {},
+	"hydrostatic lock":                {},
+	"windshield / glass cover":        {},
+	"outstation emergency cover":      {},
+	"emergency transport & hotel":     {},
+	"repair of glass, fiber & plastic": {},
+	"pay as you drive (payd)":         {},
+	"towing charges":                  {},
+}
+
+// FilterAddonsForPolicyType strips OD-only add-ons when policyType is TP_ONLY while preserving
+// TP-valid riders (CPA Cover, Paid Driver, Unnamed Passenger, CNG/LPG Kit TP, and custom TP endorsements).
+func FilterAddonsForPolicyType(policyType string, addons []string) []string {
+	if len(addons) == 0 {
+		return []string{}
+	}
+	if strings.ToUpper(strings.TrimSpace(policyType)) != PolicyTypeTPOnly {
+		out := make([]string, len(addons))
+		copy(out, addons)
+		return out
+	}
+	filtered := make([]string, 0, len(addons))
+	for _, tag := range addons {
+		key := strings.ToLower(strings.TrimSpace(tag))
+		if key == "" {
+			continue
+		}
+		if _, isOdOnly := odOnlyAddonKeys[key]; isOdOnly {
+			continue
+		}
+		filtered = append(filtered, strings.TrimSpace(tag))
+	}
+	return filtered
+}
+
 // NormalizeAddons cleans, deduplicates, and caps policy add-on tags.
 func NormalizeAddons(addons []string) ([]string, error) {
 	if len(addons) > maxAddonsPerItem {

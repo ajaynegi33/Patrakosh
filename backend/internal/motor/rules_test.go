@@ -402,3 +402,31 @@ func TestValidatePolicyPremiumAndBackCalc(t *testing.T) {
 		t.Fatalf("expected error when GST override exceeds Net premium")
 	}
 }
+
+func TestFilterAddonsForPolicyType(t *testing.T) {
+	mixed := []string{
+		"Zero Dep",
+		"Engine Protect",
+		"RSA",
+		"RTI",
+		"Consumables",
+		"Key Cover",
+		"CPA Cover",
+		"IMT-23",
+		"Paid Driver Cover",
+		"Custom TP Endorsement",
+	}
+
+	tpFiltered := FilterAddonsForPolicyType(PolicyTypeTPOnly, mixed)
+	if len(tpFiltered) != 3 {
+		t.Fatalf("expected 3 TP-valid addons, got %d (%v)", len(tpFiltered), tpFiltered)
+	}
+	if tpFiltered[0] != "CPA Cover" || tpFiltered[1] != "Paid Driver Cover" || tpFiltered[2] != "Custom TP Endorsement" {
+		t.Fatalf("unexpected TP-filtered addons: %v", tpFiltered)
+	}
+
+	compKept := FilterAddonsForPolicyType(PolicyTypeComprehensive, mixed)
+	if len(compKept) != len(mixed) {
+		t.Fatalf("Comprehensive should keep all %d addons, got %d", len(mixed), len(compKept))
+	}
+}

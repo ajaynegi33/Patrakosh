@@ -144,6 +144,7 @@ export interface PolicyRecord {
 
 export interface VehicleWithLatestPolicy extends VehicleRecord {
   latestPolicy?: PolicyRecord | null;
+  activePolicies?: PolicyRecord[];
 }
 
 export interface ClientDetail extends ClientRecord {

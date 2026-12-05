@@ -808,6 +808,7 @@ func (h *MotorHandler) handleCreatePolicy(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	addons = motor.FilterAddonsForPolicyType(policyType, addons)
 
 	odINR, tpINR := motor.NormalizePolicyPremiumComponents(
 		policyType,
