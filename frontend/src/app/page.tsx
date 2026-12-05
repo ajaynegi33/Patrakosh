@@ -25,6 +25,7 @@ import {
   ShimmerBox,
 } from "@/components/LoadingPrimitives";
 import { QuickRenewDialog } from "@/components/QuickRenewDialog";
+import { VehicleIcon } from "@/components/VehicleIcon";
 import {
   buildWhatsAppReminderText,
   buildWhatsAppRenewalURL,
@@ -534,16 +535,28 @@ function SplitDeskRenewalsWorkspace() {
             >
               <div className="flex items-start justify-between gap-2 border-b border-[var(--border-subtle)] pb-3">
                 <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="rounded border border-zinc-300 bg-zinc-50 px-2 py-0.5 font-mono text-xs font-bold text-[var(--text-primary)]">
-                      {formatVehiclePlate(
-                        selectedItem.vehicleRegistrationNumber,
-                        selectedItem.isUnregisteredNew,
-                      )}
-                    </span>
-                    <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
-                      {formatCategoryLabel(selectedItem.vehicleCategory)}
-                    </span>
+                  <div className="flex items-center gap-2.5">
+                    <VehicleIcon
+                      category={selectedItem.vehicleCategory}
+                      makeAndModel={selectedItem.makeAndModel}
+                      size={48}
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="rounded border border-zinc-300 bg-zinc-50 px-2 py-0.5 font-mono text-xs font-bold text-[var(--text-primary)]">
+                          {formatVehiclePlate(
+                            selectedItem.vehicleRegistrationNumber,
+                            selectedItem.isUnregisteredNew,
+                          )}
+                        </span>
+                        <span className="rounded bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700">
+                          {formatCategoryLabel(selectedItem.vehicleCategory)}
+                        </span>
+                      </div>
+                      <p className="mt-1 truncate text-xs font-semibold text-[var(--text-secondary)]">
+                        {selectedItem.makeAndModel}
+                      </p>
+                    </div>
                   </div>
                   <div className="mt-2 flex items-center gap-2.5">
                     <HumanAvatar

@@ -25,6 +25,7 @@ import {
   PremiumSpinner,
 } from "@/components/LoadingPrimitives";
 import { ConfirmDialog, ModalDialog } from "@/components/ModalDialog";
+import { VehicleIcon } from "@/components/VehicleIcon";
 import { useAuth } from "@/lib/authSession";
 import {
   formatCategoryLabel,
@@ -403,26 +404,35 @@ function ClientDetailViewContent() {
                   className="flex min-w-0 flex-col justify-between rounded-xl border border-[var(--border-subtle)] bg-[var(--surface-canvas)] p-3.5"
                 >
                   <div className="min-w-0">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border-2 border-zinc-800/85 bg-white px-2 py-0.5 font-mono text-xs font-extrabold tracking-wider text-zinc-900">
-                        <span className="text-[9px] font-bold text-emerald-700">IND</span>
-                        {formatVehiclePlate(vehicle.registrationNumber, vehicle.isUnregisteredNew)}
-                      </span>
-                      <span className="shrink-0 whitespace-nowrap rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
-                        {formatCategoryLabel(vehicle.vehicleCategory)} · {vehicle.fuelType}
-                      </span>
+                    <div className="flex items-start gap-3">
+                      <VehicleIcon
+                        category={vehicle.vehicleCategory}
+                        makeAndModel={vehicle.makeAndModel}
+                        size={58}
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-md border-[1.5px] border-zinc-800/85 bg-white px-2 py-0.5 font-mono text-xs font-extrabold tracking-wider text-zinc-900">
+                            <span className="text-[9px] font-bold text-emerald-700">IND</span>
+                            {formatVehiclePlate(vehicle.registrationNumber, vehicle.isUnregisteredNew)}
+                          </span>
+                          <span className="shrink-0 whitespace-nowrap rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-700 ring-1 ring-slate-200">
+                            {formatCategoryLabel(vehicle.vehicleCategory)} · {vehicle.fuelType}
+                          </span>
+                        </div>
+
+                        <h3 className="mt-1.5 break-words text-sm font-bold text-[var(--text-primary)]">
+                          {vehicle.makeAndModel}
+                          {vehicle.manufacturingYear ? ` (${vehicle.manufacturingYear})` : ""}
+                        </h3>
+
+                        {vehicle.hypothecationFinancer ? (
+                          <p className="mt-0.5 text-xs text-slate-500 [overflow-wrap:anywhere]">
+                            Hypothecation: {vehicle.hypothecationFinancer}
+                          </p>
+                        ) : null}
+                      </div>
                     </div>
-
-                    <h3 className="mt-2 break-words text-sm font-bold text-[var(--text-primary)]">
-                      {vehicle.makeAndModel}
-                      {vehicle.manufacturingYear ? ` (${vehicle.manufacturingYear})` : ""}
-                    </h3>
-
-                    {vehicle.hypothecationFinancer ? (
-                      <p className="mt-0.5 text-xs text-slate-500 [overflow-wrap:anywhere]">
-                        Hypothecation: {vehicle.hypothecationFinancer}
-                      </p>
-                    ) : null}
 
                     {vehicle.latestPolicy ? (
                       <div className="mt-2.5 rounded-lg border border-[var(--border-subtle)] bg-white p-2.5 text-xs">
