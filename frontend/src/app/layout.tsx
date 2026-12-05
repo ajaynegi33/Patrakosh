@@ -8,6 +8,14 @@ export const metadata: Metadata = {
   title: "Patrakosh — Motor Insurance Agency Workspace",
   description: "Fast, mobile-native motor insurance renewal and document vault for Indian agencies.",
   manifest: "/manifest.webmanifest",
+  icons: {
+    icon: [
+      { url: "/favicon.svg", type: "image/svg+xml" },
+      { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+    ],
+    shortcut: "/favicon.svg",
+    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+  },
 };
 
 export const viewport: Viewport = {
