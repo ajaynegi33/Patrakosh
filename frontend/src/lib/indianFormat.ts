@@ -1,3 +1,5 @@
+import type { ClipboardEvent, FormEvent } from "react";
+
 export type WhatsAppLanguage = "hinglish" | "english" | "hindi";
 
 export const INDIAN_MOTOR_INSURERS = [
@@ -167,3 +169,45 @@ export function formatPolicyTypeLabel(policyType: string): string {
       return policyType;
   }
 }
+
+/**
+ * Strips non-digits and optional Indian +91 / leading 0 prefix, capping cleanly at 10 digits.
+ */
+export function normalizeIndianMobileDigits(raw: string): string {
+  let digits = raw.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("91")) {
+    digits = digits.slice(2);
+  } else if (digits.length === 11 && digits.startsWith("0")) {
+    digits = digits.slice(1);
+  }
+  return digits.slice(0, 10);
+}
+
+/**
+ * Reusable React input props enforcing strict 10-digit Indian mobile input while
+ * cleanly accepting pasted "+91 98765 43210" / "09876543210" formats.
+ */
+export const INDIAN_MOBILE_INPUT_PROPS = {
+  type: "tel" as const,
+  inputMode: "numeric" as const,
+  pattern: "[6-9][0-9]{9}",
+  maxLength: 10,
+  autoComplete: "tel-national",
+  onInput: (event: FormEvent<HTMLInputElement>) => {
+    const el = event.currentTarget;
+    const cleaned = el.value.replace(/\D/g, "").slice(0, 10);
+    if (el.value !== cleaned) {
+      el.value = cleaned;
+    }
+  },
+  onPaste: (event: ClipboardEvent<HTMLInputElement>) => {
+    event.preventDefault();
+    const pasted = event.clipboardData.getData("text");
+    const el = event.currentTarget;
+    const start = el.selectionStart ?? el.value.length;
+    const end = el.selectionEnd ?? el.value.length;
+    const merged = `${el.value.slice(0, start)}${pasted}${el.value.slice(end)}`;
+    el.value = normalizeIndianMobileDigits(merged);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+  },
+};

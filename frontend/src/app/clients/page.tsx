@@ -9,7 +9,7 @@ import { CrayonIllustration } from "@/components/CrayonIllustration";
 import { HumanAvatar } from "@/components/HumanAvatar";
 import { ClientsListSkeleton, PremiumSpinner } from "@/components/LoadingPrimitives";
 import { ModalDialog } from "@/components/ModalDialog";
-import { pluralize } from "@/lib/indianFormat";
+import { INDIAN_MOBILE_INPUT_PROPS, pluralize } from "@/lib/indianFormat";
 import { createClient, listClients, type ClientListItem } from "@/lib/patrakoshApi";
 import { useFormAriaSync } from "@/lib/useFormAriaSync";
 
@@ -287,29 +287,32 @@ function AddClientDialog({
             <input
               id="cli-mobile"
               name="mobileNumber"
-              type="tel"
-              inputMode="numeric"
               required
+              minLength={10}
+              {...INDIAN_MOBILE_INPUT_PROPS}
               data-error="cli-mobile-error"
               placeholder="9876543210"
               className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
             />
             <p id="cli-mobile-error" className="field-error-msg">
-              Enter a 10-digit Indian mobile number.
+              Enter a valid 10-digit Indian mobile number (starts with 6–9).
             </p>
           </div>
-          <div>
+          <div className="field-group">
             <label htmlFor="cli-wa" className="block text-xs font-semibold text-[var(--text-primary)]">
               WhatsApp (if different)
             </label>
             <input
               id="cli-wa"
               name="whatsappNumber"
-              type="tel"
-              inputMode="numeric"
-              placeholder="Optional"
+              {...INDIAN_MOBILE_INPUT_PROPS}
+              data-error="cli-wa-error"
+              placeholder="Optional 10 digits"
               className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
             />
+            <p id="cli-wa-error" className="field-error-msg">
+              Enter a valid 10-digit Indian mobile number (or leave blank).
+            </p>
           </div>
         </div>
 

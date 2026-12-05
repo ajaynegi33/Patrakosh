@@ -6,6 +6,7 @@ import { Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 import { LoginFormSkeleton, PremiumSpinner } from "@/components/LoadingPrimitives";
 import { PatrakoshLogo } from "@/components/PatrakoshLogo";
+import { INDIAN_MOBILE_INPUT_PROPS } from "@/lib/indianFormat";
 import { useAuth } from "@/lib/authSession";
 import { getSetupStatus, loginWithPassword, setupInitialOwner } from "@/lib/patrakoshApi";
 import { useFormAriaSync } from "@/lib/useFormAriaSync";
@@ -171,11 +172,7 @@ export default function LoginPage() {
                   <input
                     id="owner-mobile"
                     name="mobileNumber"
-                    type="tel"
-                    inputMode="numeric"
-                    pattern="[6-9][0-9]{9}"
-                    maxLength={10}
-                    autoComplete="tel-national"
+                    {...INDIAN_MOBILE_INPUT_PROPS}
                     enterKeyHint="next"
                     aria-describedby="owner-mobile-hint"
                     data-error="owner-mobile-error"

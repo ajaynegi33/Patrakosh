@@ -37,6 +37,7 @@ import {
   formatINR,
   formatPolicyTypeLabel,
   formatVehiclePlate,
+  INDIAN_MOBILE_INPUT_PROPS,
   INDIAN_MOTOR_INSURERS,
 } from "@/lib/indianFormat";
 import {
@@ -715,31 +716,32 @@ function EditClientDialog({
             <input
               id="edit-cli-mobile"
               name="mobileNumber"
-              type="tel"
-              inputMode="numeric"
               required
-              pattern="[6-9][0-9]{9}"
-              maxLength={10}
+              minLength={10}
+              {...INDIAN_MOBILE_INPUT_PROPS}
               data-error="edit-cli-mobile-error"
               defaultValue={client.mobileNumber}
               className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
             />
             <p id="edit-cli-mobile-error" className="field-error-msg">
-              Enter a 10-digit Indian mobile number.
+              Enter a valid 10-digit Indian mobile number (starts with 6–9).
             </p>
           </div>
-          <div>
+          <div className="field-group">
             <label htmlFor="edit-cli-wa" className="block text-xs font-semibold text-[var(--text-primary)]">
               WhatsApp (blank = same as mobile)
             </label>
             <input
               id="edit-cli-wa"
               name="whatsappNumber"
-              type="tel"
-              inputMode="numeric"
+              {...INDIAN_MOBILE_INPUT_PROPS}
+              data-error="edit-cli-wa-error"
               defaultValue={client.whatsappNumber ?? ""}
               className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
             />
+            <p id="edit-cli-wa-error" className="field-error-msg">
+              Enter a valid 10-digit Indian mobile number (or leave blank).
+            </p>
           </div>
         </div>
 

@@ -15,6 +15,7 @@ import {
   formatCategoryLabel,
   formatIndianDate,
   formatVehiclePlate,
+  INDIAN_MOBILE_INPUT_PROPS,
 } from "@/lib/indianFormat";
 import {
   createClient,
@@ -625,12 +626,10 @@ export function QuickAddClientModal({
             <input
               id="qc-mobile"
               name="mobileNumber"
-              type="tel"
-              inputMode="numeric"
               required
-              pattern="[6-9][0-9]{9}"
-              maxLength={10}
-              defaultValue={isDigits ? trimmedQuery : ""}
+              minLength={10}
+              {...INDIAN_MOBILE_INPUT_PROPS}
+              defaultValue={isDigits ? trimmedQuery.slice(0, 10) : ""}
               data-error="qc-mobile-error"
               placeholder="9811245678"
               className="tabular-figures mt-1 min-h-11 w-full rounded-xl border border-zinc-300 bg-white px-3 py-2"

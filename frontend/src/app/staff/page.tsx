@@ -10,6 +10,7 @@ import { SelectField } from "@/components/Dropdown";
 import { HumanAvatar } from "@/components/HumanAvatar";
 import { PremiumSpinner, StaffListSkeleton } from "@/components/LoadingPrimitives";
 import { ConfirmDialog, ModalDialog } from "@/components/ModalDialog";
+import { INDIAN_MOBILE_INPUT_PROPS } from "@/lib/indianFormat";
 import { useAuth } from "@/lib/authSession";
 import {
   changeOwnPassword,
@@ -418,18 +419,21 @@ function AddStaffDialog({
           </p>
         </div>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div>
+          <div className="field-group">
             <label htmlFor="st-mobile" className="block text-xs font-semibold text-[var(--text-primary)]">
               Indian Mobile (optional)
             </label>
             <input
               id="st-mobile"
               name="mobileNumber"
-              type="tel"
-              inputMode="numeric"
-              maxLength={10}
+              {...INDIAN_MOBILE_INPUT_PROPS}
+              data-error="st-mobile-error"
+              placeholder="9876543210"
               className="tabular-figures mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
             />
+            <p id="st-mobile-error" className="field-error-msg">
+              Enter a valid 10-digit Indian mobile number (or leave blank).
+            </p>
           </div>
           <div>
             <label htmlFor="st-role" className="block text-xs font-semibold text-[var(--text-primary)]">
