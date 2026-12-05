@@ -2,51 +2,18 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import {
-  ArrowRight,
-  Check,
-  ChevronRight,
-  ExternalLink,
-  MessageCircle,
-  Phone,
-  Plus,
-  RefreshCw,
-  Search,
-  X,
-} from "lucide-react";
+import { ArrowRight, Check, ChevronRight, ExternalLink, MessageCircle, Phone, Plus, RefreshCw, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { SelectField } from "@/components/Dropdown";
 import { EmptyRenewalsState } from "@/components/EmptyRenewalsState";
 import { HumanAvatar } from "@/components/HumanAvatar";
-import {
-  PremiumSpinner,
-  RenewalsDeskSkeleton,
-  ShimmerBox,
-} from "@/components/LoadingPrimitives";
+import { PremiumSpinner, RenewalsDeskSkeleton, ShimmerBox } from "@/components/LoadingPrimitives";
 import { IndianNumberPlate } from "@/components/IndianNumberPlate";
 import { QuickRenewDialog } from "@/components/QuickRenewDialog";
 import { VehicleIcon } from "@/components/VehicleIcon";
-import {
-  buildWhatsAppReminderText,
-  buildWhatsAppRenewalURL,
-  formatCategoryLabel,
-  formatIndianDate,
-  formatINR,
-  formatPolicyTypeLabel,
-  pluralize,
-  type WhatsAppLanguage,
-} from "@/lib/indianFormat";
-import {
-  getDashboardSummary,
-  listRenewals,
-  updatePolicyFollowup,
-  type DashboardSummary,
-  type PolicyRecord,
-  type RenewalQueueItem,
-  type RenewalStatus,
-  type VehicleCategory,
-} from "@/lib/patrakoshApi";
+import { buildWhatsAppReminderText, buildWhatsAppRenewalURL, formatCategoryLabel, formatIndianDate, formatINR, formatPolicyTypeLabel, pluralize, type WhatsAppLanguage } from "@/lib/indianFormat";
+import { getDashboardSummary, listRenewals, updatePolicyFollowup, type DashboardSummary, type PolicyRecord, type RenewalQueueItem, type RenewalStatus, type VehicleCategory } from "@/lib/patrakoshApi";
 
 function getUrgencyBadge(item: RenewalQueueItem): { label: string; className: string } {
   if (item.urgencyBucket === "LAPSED_NCB_LOST") {
