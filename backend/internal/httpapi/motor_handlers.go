@@ -115,11 +115,13 @@ func (h *MotorHandler) handleListClients(w http.ResponseWriter, r *http.Request)
 	filter := motor.ClientFilter{
 		Search:   strings.TrimSpace(r.URL.Query().Get("search")),
 		SubAgent: strings.TrimSpace(r.URL.Query().Get("subAgent")),
+		Segment:  strings.TrimSpace(r.URL.Query().Get("segment")),
+		Sort:     strings.TrimSpace(r.URL.Query().Get("sort")),
 		Limit:    limit,
 		Offset:   offset,
 	}
 
-	items, totalCount, err := h.store.ListClients(r.Context(), filter, motor.TodayIST(h.nowFunc()))
+	items, totalCount, summary, err := h.store.ListClients(r.Context(), filter, motor.TodayIST(h.nowFunc()))
 	if err != nil {
 		h.logger.Error("list clients failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to load clients")
@@ -128,6 +130,7 @@ func (h *MotorHandler) handleListClients(w http.ResponseWriter, r *http.Request)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":      items,
 		"totalCount": totalCount,
+		"summary":    summary,
 		"limit":      limit,
 		"offset":     offset,
 		"hasMore":    offset+len(items) < totalCount,

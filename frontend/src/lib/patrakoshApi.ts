@@ -62,10 +62,38 @@ export interface ClientRecord {
   updatedAt: string;
 }
 
+export interface ClientVehiclePreview {
+  id: string;
+  registrationNumber: string;
+  isUnregisteredNew: boolean;
+  vehicleCategory: VehicleCategory;
+  vehicleSubtype?: VehicleSubtype;
+  fuelType?: FuelType;
+  makeAndModel: string;
+}
+
 export interface ClientListItem extends ClientRecord {
   vehicleCount: number;
   activePolicyCount: number;
+  lapsedPolicyCount?: number;
+  expiringSoonCount?: number;
+  nearestExpiryDate?: string | null;
+  daysToNearestExpiry?: number | null;
+  nearestUrgencyBucket?: UrgencyBucket | "";
+  totalBookPremiumInr?: number;
+  documentCount?: number;
+  vehiclePreviews?: ClientVehiclePreview[];
 }
+
+export interface ClientDirectorySummary {
+  totalClients: number;
+  actionNeededCount: number;
+  fleetCount: number;
+  needsSetupCount: number;
+}
+
+export type ClientDirectorySegment = "all" | "action_needed" | "fleet" | "needs_setup";
+export type ClientDirectorySort = "recent" | "expiry_asc" | "premium_desc" | "name_asc";
 
 export interface VehicleRecord {
   id: string;
@@ -311,12 +339,16 @@ export function searchOmnibox(
 export function listClients(params: {
   search?: string;
   subAgent?: string;
+  segment?: ClientDirectorySegment;
+  sort?: ClientDirectorySort;
   limit?: number;
   offset?: number;
-}): Promise<PaginatedResult<ClientListItem>> {
+}): Promise<PaginatedResult<ClientListItem> & { summary?: ClientDirectorySummary }> {
   const qs = new URLSearchParams();
   if (params.search) qs.set("search", params.search);
   if (params.subAgent) qs.set("subAgent", params.subAgent);
+  if (params.segment && params.segment !== "all") qs.set("segment", params.segment);
+  if (params.sort && params.sort !== "recent") qs.set("sort", params.sort);
   if (params.limit) qs.set("limit", String(params.limit));
   if (params.offset) qs.set("offset", String(params.offset));
   return apiRequest(`/api/v1/clients?${qs.toString()}`, { method: "GET" });

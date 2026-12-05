@@ -422,6 +422,35 @@ func PolicyTypeSupersedes(newerType, olderType string) bool {
 	return true
 }
 
+// NormalizeClientFilter sanitizes client directory segment, sort, and search inputs
+// to safe whitelisted values.
+func NormalizeClientFilter(filter ClientFilter) ClientFilter {
+	filter.Search = strings.TrimSpace(filter.Search)
+	filter.SubAgent = strings.TrimSpace(filter.SubAgent)
+
+	switch strings.ToLower(strings.TrimSpace(filter.Segment)) {
+	case "action_needed", "fleet", "needs_setup":
+		filter.Segment = strings.ToLower(strings.TrimSpace(filter.Segment))
+	default:
+		filter.Segment = "all"
+	}
+
+	switch strings.ToLower(strings.TrimSpace(filter.Sort)) {
+	case "expiry_asc", "premium_desc", "name_asc":
+		filter.Sort = strings.ToLower(strings.TrimSpace(filter.Sort))
+	default:
+		filter.Sort = "recent"
+	}
+
+	return filter
+}
+
+// NormalizeCompactSearch strips spaces and hyphens so formatted RC inputs like "DL 10 AJ"
+// match normalized database registration numbers ("DL10AJ1001").
+func NormalizeCompactSearch(raw string) string {
+	return nonAlnumStripper.ReplaceAllString(strings.TrimSpace(raw), "")
+}
+
 func roundPaise(amount float64) float64 {
 	return math.Round(amount*100) / 100
 }

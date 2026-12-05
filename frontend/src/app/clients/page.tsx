@@ -2,16 +2,128 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CarFront, ChevronRight, Phone, Plus, Search } from "lucide-react";
+import { useRouter } from "next/navigation";
+import {
+  ChevronRight,
+  FilePlus2,
+  FileText,
+  MessageCircle,
+  Phone,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/AppShell";
 import { CrayonIllustration } from "@/components/CrayonIllustration";
+import { SelectField } from "@/components/Dropdown";
 import { HumanAvatar } from "@/components/HumanAvatar";
+import { IndianNumberPlate } from "@/components/IndianNumberPlate";
 import { ClientsListSkeleton, PremiumSpinner } from "@/components/LoadingPrimitives";
 import { ModalDialog } from "@/components/ModalDialog";
-import { INDIAN_MOBILE_INPUT_PROPS, pluralize } from "@/lib/indianFormat";
-import { createClient, listClients, type ClientListItem } from "@/lib/patrakoshApi";
+import { VehicleIcon } from "@/components/VehicleIcon";
+import {
+  formatIndianDate,
+  formatINR,
+  INDIAN_MOBILE_INPUT_PROPS,
+  pluralize,
+} from "@/lib/indianFormat";
+import {
+  createClient,
+  listClients,
+  type ClientDirectorySegment,
+  type ClientDirectorySort,
+  type ClientDirectorySummary,
+  type ClientListItem,
+} from "@/lib/patrakoshApi";
 import { useFormAriaSync } from "@/lib/useFormAriaSync";
+
+const SEGMENT_TABS: ReadonlyArray<{
+  key: ClientDirectorySegment;
+  label: string;
+  countKey: keyof ClientDirectorySummary;
+}> = [
+  { key: "all", label: "All", countKey: "totalClients" },
+  { key: "action_needed", label: "Renewal Due", countKey: "actionNeededCount" },
+  { key: "fleet", label: "Multi-Vehicle", countKey: "fleetCount" },
+  { key: "needs_setup", label: "Needs Setup", countKey: "needsSetupCount" },
+];
+
+const SORT_OPTIONS: ReadonlyArray<{ value: ClientDirectorySort; label: string }> = [
+  { value: "recent", label: "Recently Added" },
+  { value: "expiry_asc", label: "Nearest Expiry" },
+  { value: "premium_desc", label: "Highest Book Value" },
+  { value: "name_asc", label: "Name A–Z" },
+];
+
+function buildDirectWhatsAppURL(client: ClientListItem): string {
+  const rawPhone = (client.whatsappNumber?.trim() || client.mobileNumber).replace(/[^0-9]/g, "");
+  const phone10 = rawPhone.length === 12 && rawPhone.startsWith("91") ? rawPhone.slice(2) : rawPhone;
+  const greeting = `Namaste ${client.fullName.trim() || "Sir/Madam"} ji, `;
+  return `https://wa.me/91${phone10}?text=${encodeURIComponent(greeting)}`;
+}
+
+function getClientHealthBadge(client: ClientListItem): {
+  label: string;
+  className: string;
+} {
+  const lapsed = client.lapsedPolicyCount ?? 0;
+  const expiring = client.expiringSoonCount ?? 0;
+  const days = client.daysToNearestExpiry;
+
+  if (lapsed > 0) {
+    if (client.nearestUrgencyBucket === "LAPSED_NCB_LOST") {
+      return {
+        label: lapsed > 1 ? `Lapsed (${lapsed}) · NCB Lost` : "Lapsed · NCB Lost",
+        className: "bg-rose-100 text-rose-900",
+      };
+    }
+    const overdueDays = typeof days === "number" ? Math.abs(days) : null;
+    return {
+      label:
+        lapsed > 1
+          ? `Break-in · ${lapsed} overdue`
+          : overdueDays != null
+            ? `Break-in ${overdueDays}d`
+            : "Break-in",
+      className: "bg-[#fef2f2] text-[#dc2626] ring-1 ring-inset ring-red-200",
+    };
+  }
+
+  if (expiring > 0) {
+    if (typeof days === "number" && days <= 7) {
+      return {
+        label: days === 0 ? "Expires today" : `Due in ${pluralize(days, "day", "days")}`,
+        className: "bg-[#fef2f2] text-[#dc2626]",
+      };
+    }
+    return {
+      label: typeof days === "number" ? `Due in ${pluralize(days, "day", "days")}` : "Due ≤30d",
+      className: "bg-[#fffbeb] text-[#b45309]",
+    };
+  }
+
+  if (client.activePolicyCount > 0) {
+    return {
+      label: client.nearestExpiryDate
+        ? `Active · Next ${formatIndianDate(client.nearestExpiryDate)}`
+        : `Active (${client.activePolicyCount})`,
+      className: "bg-[#ecfdf5] text-[#047857]",
+    };
+  }
+
+  if (client.vehicleCount > 0) {
+    return {
+      label: "No policy yet",
+      className: "bg-amber-50 text-amber-800",
+    };
+  }
+
+  return {
+    label: "No vehicle yet",
+    className: "bg-slate-100 text-slate-600",
+  };
+}
 
 export default function ClientsPage() {
   return (
@@ -22,34 +134,56 @@ export default function ClientsPage() {
 }
 
 function ClientsDirectoryContent() {
+  const router = useRouter();
   const [items, setItems] = useState<ClientListItem[]>([]);
   const [totalCount, setTotalCount] = useState(0);
+  const [summary, setSummary] = useState<ClientDirectorySummary | null>(null);
   const [hasMore, setHasMore] = useState(false);
+
   const [searchQuery, setSearchQuery] = useState("");
+  const [activeSegment, setActiveSegment] = useState<ClientDirectorySegment>("all");
+  const [activeSort, setActiveSort] = useState<ClientDirectorySort>("recent");
+
   const [isLoading, setIsLoading] = useState(true);
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isAddOpen, setIsAddOpen] = useState(false);
 
-  const loadClients = useCallback(async (search: string) => {
-    setIsLoading(true);
-    try {
-      const res = await listClients({ search: search.trim() || undefined, limit: 25, offset: 0 });
-      setItems(res.items);
-      setTotalCount(res.totalCount);
-      setHasMore(res.hasMore);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Failed to load clients");
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+  const loadClients = useCallback(
+    async (
+      search: string,
+      segment: ClientDirectorySegment,
+      sort: ClientDirectorySort,
+    ) => {
+      setIsLoading(true);
+      try {
+        const res = await listClients({
+          search: search.trim() || undefined,
+          segment,
+          sort,
+          limit: 25,
+          offset: 0,
+        });
+        setItems(res.items);
+        setTotalCount(res.totalCount);
+        setHasMore(res.hasMore);
+        if (res.summary) {
+          setSummary(res.summary);
+        }
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "Failed to load clients");
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void loadClients(searchQuery);
+      void loadClients(searchQuery, activeSegment, activeSort);
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [loadClients, searchQuery]);
+  }, [loadClients, searchQuery, activeSegment, activeSort]);
 
   const handleLoadMore = async () => {
     if (isLoadingMore || !hasMore) return;
@@ -57,12 +191,17 @@ function ClientsDirectoryContent() {
     try {
       const res = await listClients({
         search: searchQuery.trim() || undefined,
+        segment: activeSegment,
+        sort: activeSort,
         limit: 25,
         offset: items.length,
       });
       setItems((prev) => [...prev, ...res.items]);
       setTotalCount(res.totalCount);
       setHasMore(res.hasMore);
+      if (res.summary) {
+        setSummary(res.summary);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to load more clients");
     } finally {
@@ -70,15 +209,32 @@ function ClientsDirectoryContent() {
     }
   };
 
+  const actionNeededCount = summary?.actionNeededCount ?? 0;
+
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="heading-tight text-lg font-bold text-[var(--text-primary)]">
+    <div className="space-y-4">
+      {/* Page Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className="heading-tight text-xl font-bold text-[var(--text-primary)] sm:text-2xl">
             Clients &amp; Vehicle Owners
           </h1>
-          <p className="tabular-figures text-xs text-[var(--text-secondary)]">
-            {pluralize(totalCount, "client", "clients")} in agency ledger
+          <p className="tabular-figures mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-secondary)]">
+            <span>{pluralize(summary?.totalClients ?? totalCount, "client", "clients")} in agency ledger</span>
+            {actionNeededCount > 0 ? (
+              <>
+                <span aria-hidden="true" className="text-slate-300">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveSegment("action_needed")}
+                  className="font-semibold text-[#dc2626] underline-offset-2 hover:underline"
+                >
+                  {pluralize(actionNeededCount, "client needs", "clients need")} renewal action
+                </button>
+              </>
+            ) : null}
           </p>
         </div>
 
@@ -92,113 +248,322 @@ function ClientsDirectoryContent() {
         </button>
       </div>
 
-      <div className="relative">
-        <Search
-          className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
-          aria-hidden="true"
-        />
-        <input
-          type="search"
-          enterKeyHint="search"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          placeholder="Search client name, mobile number, or city…"
-          aria-label="Search clients"
-          className="min-h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-white py-2 pl-9 pr-3 text-[var(--text-primary)] placeholder:text-slate-400"
-        />
-      </div>
+      {/* Unified Filter Tabs + Search & Sort Rail */}
+      <div className="space-y-2.5 lg:flex lg:items-center lg:justify-between lg:gap-3 lg:space-y-0">
+        <div
+          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto pb-0.5"
+          role="tablist"
+          aria-label="Client directory filters"
+        >
+          {SEGMENT_TABS.map((tab) => {
+            const active = activeSegment === tab.key;
+            const count = summary ? summary[tab.countKey] : null;
+            const showUrgentDot = tab.key === "action_needed" && (count ?? 0) > 0;
+            return (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveSegment(tab.key)}
+                className={`pressable inline-flex min-h-10 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-semibold ${
+                  active
+                    ? "border-emerald-200 bg-[#ecfdf5] text-[#047857]"
+                    : "btn-secondary-hover border-[var(--border-subtle)] bg-white text-[var(--text-secondary)]"
+                }`}
+              >
+                {showUrgentDot ? (
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#dc2626]"
+                    aria-hidden="true"
+                  />
+                ) : null}
+                <span>{tab.label}</span>
+                {count !== null ? (
+                  <span
+                    className={`tabular-figures rounded-md px-1.5 py-0.5 text-[11px] font-semibold ${
+                      active
+                        ? "bg-emerald-100/80 text-[#047857]"
+                        : showUrgentDot
+                          ? "bg-[#fef2f2] text-[#dc2626]"
+                          : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {new Intl.NumberFormat("en-IN").format(count)}
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
 
-      {isLoading ? (
-        <ClientsListSkeleton />
-      ) : items.length === 0 ? (
-        <div className="surface-card flex flex-col items-center justify-center rounded-2xl px-4 py-12 text-center">
-          <CrayonIllustration name="empty-clients" size={96} />
-          <p className="heading-tight mt-3 text-base font-semibold text-[var(--text-primary)]">
-            {searchQuery.trim() ? "No matching clients" : "No clients in your ledger yet"}
-          </p>
-          <p className="prose-cap mt-1 text-xs text-[var(--text-secondary)]">
-            {searchQuery.trim()
-              ? `No clients matched "${searchQuery.trim()}". Try a different name, phone number, or city.`
-              : "Add your first motor client to start tracking vehicles, renewals, and R2 KYC documents."}
-          </p>
-          <div className="mt-4">
-            {searchQuery.trim() ? (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center lg:justify-end">
+          <div className="relative w-full sm:w-72">
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              enterKeyHint="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape" && searchQuery) {
+                  setSearchQuery("");
+                }
+              }}
+              placeholder="Search name, mobile, RC plate, vehicle…"
+              aria-label="Search clients, vehicles, and RC plates"
+              className="min-h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-white py-2 pl-9 pr-9 text-sm text-[var(--text-primary)] placeholder:text-slate-400"
+            />
+            {searchQuery ? (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
-                className="pressable inline-flex min-h-10 items-center rounded-xl border border-[var(--border-subtle)] bg-white px-4 text-xs font-semibold text-[var(--text-primary)]"
+                aria-label="Clear client search"
+                className="btn-ghost-hover absolute right-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-slate-400"
               >
-                Clear search
+                <X className="h-4 w-4" />
               </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setIsAddOpen(true)}
-                className="pressable btn-primary-hover inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
-              >
-                <Plus className="h-4 w-4" strokeWidth={2.2} />
-                Add First Client
-              </button>
-            )}
+            ) : null}
           </div>
+
+          <SelectField
+            ariaLabel="Sort clients"
+            value={activeSort}
+            onChange={(val) => setActiveSort(val as ClientDirectorySort)}
+            options={SORT_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label }))}
+            menuMinWidth={184}
+            className="min-h-11 w-full rounded-xl border border-[var(--border-subtle)] bg-white px-3 font-medium text-[var(--text-primary)] sm:w-44"
+          />
         </div>
+      </div>
+
+      {/* Directory List */}
+      {isLoading ? (
+        <ClientsListSkeleton />
+      ) : items.length === 0 ? (
+        <EmptyClientsPanel
+          searchQuery={searchQuery}
+          activeSegment={activeSegment}
+          onClearSearch={() => setSearchQuery("")}
+          onResetSegment={() => setActiveSegment("all")}
+          onOpenAdd={() => setIsAddOpen(true)}
+        />
       ) : (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           <div className="surface-card divide-y divide-[var(--border-subtle)] overflow-hidden rounded-2xl">
-            {items.map((client) => (
-              <Link
-                key={client.id}
-                href={`/clients/view?id=${encodeURIComponent(client.id)}`}
-                className="hover-card flex items-center justify-between gap-3 p-3 sm:px-4"
-              >
-                <div className="flex min-w-0 flex-1 items-center gap-3">
-                  <HumanAvatar seed={client.id} name={client.fullName} size="md" />
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words text-sm font-semibold text-[var(--text-primary)]">
-                      {client.fullName}
-                    </p>
-                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-[var(--text-secondary)]">
-                      <span className="tabular-figures inline-flex items-center gap-1">
-                        <Phone className="h-3 w-3 text-slate-400" />
-                        +91 {client.mobileNumber}
-                      </span>
-                      {client.city ? <span>{client.city}</span> : null}
-                      {client.subAgentName ? (
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600">
-                          {client.subAgentName}
+            {items.map((client) => {
+              const health = getClientHealthBadge(client);
+              const previews = client.vehiclePreviews ?? [];
+              const extraVehicles = Math.max(0, client.vehicleCount - previews.length);
+              const bookPremium = client.totalBookPremiumInr ?? 0;
+              const docCount = client.documentCount ?? 0;
+              const lapsedCount = client.lapsedPolicyCount ?? 0;
+              const profileHref = `/clients/view?id=${encodeURIComponent(client.id)}`;
+
+              return (
+                <div
+                  key={client.id}
+                  className="hover-card group flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4"
+                >
+                  {/* Primary clickable client summary (never nests interactive buttons inside) */}
+                  <Link
+                    href={profileHref}
+                    className="flex min-w-0 flex-1 items-start gap-3 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--brand-primary)]"
+                  >
+                    <div className="mt-0.5 shrink-0">
+                      <HumanAvatar seed={client.id} name={client.fullName} size="md" />
+                    </div>
+
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <p className="break-words text-sm font-semibold text-[var(--text-primary)] transition-colors group-hover:text-[var(--brand-primary)]">
+                          {client.fullName}
+                        </p>
+                        <span
+                          className={`tabular-figures inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-semibold ${health.className}`}
+                        >
+                          {health.label}
                         </span>
+                      </div>
+
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-[var(--text-secondary)]">
+                        <span className="tabular-figures inline-flex items-center gap-1">
+                          <Phone className="h-3 w-3 shrink-0 text-slate-400" aria-hidden="true" />
+                          +91 {client.mobileNumber}
+                        </span>
+                        {client.city ? (
+                          <span className="max-w-[160px] truncate" title={client.city}>
+                            {client.city}
+                          </span>
+                        ) : null}
+                        {client.subAgentName ? (
+                          <span
+                            className="max-w-[140px] truncate rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-600"
+                            title={`Sub-Agent / POSP: ${client.subAgentName}`}
+                          >
+                            {client.subAgentName}
+                          </span>
+                        ) : null}
+                        {docCount > 0 ? (
+                          <span className="tabular-figures inline-flex items-center gap-1 text-[11px] text-slate-500">
+                            <FileText className="h-3 w-3 text-slate-400" aria-hidden="true" />
+                            {pluralize(docCount, "doc", "docs")}
+                          </span>
+                        ) : null}
+                      </div>
+
+                      {/* Fleet Preview Strip */}
+                      {previews.length > 0 ? (
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          {previews.map((v) => (
+                            <span
+                              key={v.id}
+                              title={`${v.makeAndModel} · ${v.registrationNumber}`}
+                              className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-[var(--border-subtle)] bg-[#fafafa] px-1.5 py-1"
+                            >
+                              <VehicleIcon
+                                category={v.vehicleCategory}
+                                subtype={v.vehicleSubtype}
+                                fuelType={v.fuelType}
+                                makeAndModel={v.makeAndModel}
+                                size={22}
+                                framed={false}
+                              />
+                              <IndianNumberPlate
+                                registrationNumber={v.registrationNumber}
+                                isUnregisteredNew={v.isUnregisteredNew}
+                                category={v.vehicleCategory}
+                                fuelType={v.fuelType}
+                                size="sm"
+                              />
+                              {v.makeAndModel ? (
+                                <span className="hidden max-w-[110px] truncate text-[11px] font-medium text-[var(--text-secondary)] md:inline">
+                                  {v.makeAndModel}
+                                </span>
+                              ) : null}
+                            </span>
+                          ))}
+                          {extraVehicles > 0 ? (
+                            <span className="tabular-figures inline-flex items-center rounded-lg border border-[var(--border-subtle)] bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-600">
+                              +{extraVehicles} more
+                            </span>
+                          ) : null}
+                        </div>
+                      ) : client.vehicleCount === 0 ? (
+                        <p className="mt-1.5 text-[11px] text-slate-500">
+                          No vehicle added yet — open profile to add RC details
+                        </p>
                       ) : null}
+                    </div>
+                  </Link>
+
+                  {/* Book Value + 1-Tap Agency Quick Actions (Sibling rail) */}
+                  <div className="flex items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-2.5 sm:shrink-0 sm:justify-end sm:border-t-0 sm:pt-0">
+                    <div className="text-left sm:text-right">
+                      {bookPremium > 0 ? (
+                        <>
+                          <p className="tabular-figures text-sm font-bold text-[var(--text-primary)]">
+                            {formatINR(bookPremium)}
+                          </p>
+                          <p className="tabular-figures text-[11px] text-[var(--text-secondary)]">
+                            {pluralize(client.vehicleCount, "vehicle", "vehicles")}
+                            {lapsedCount > 0 ? (
+                              <span className="font-semibold text-[#dc2626]">
+                                {" "}
+                                · {lapsedCount} overdue
+                              </span>
+                            ) : client.activePolicyCount > 0 ? (
+                              <span> · {client.activePolicyCount} active</span>
+                            ) : null}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="tabular-figures text-xs font-semibold text-[var(--text-primary)]">
+                            {pluralize(client.vehicleCount, "vehicle", "vehicles")}
+                          </p>
+                          <p className="text-[11px] text-[var(--text-secondary)]">
+                            {client.vehicleCount === 0 ? "Needs vehicle" : "No policy recorded"}
+                          </p>
+                        </>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <a
+                        href={`tel:+91${client.mobileNumber}`}
+                        aria-label={`Call ${client.fullName}`}
+                        title={`Call +91 ${client.mobileNumber}`}
+                        className="pressable btn-secondary-hover inline-flex h-10 w-10 items-center justify-center rounded-xl border border-[var(--border-subtle)] bg-white text-slate-600"
+                      >
+                        <Phone className="h-4 w-4" />
+                      </a>
+
+                      <a
+                        href={buildDirectWhatsAppURL(client)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        aria-label={`WhatsApp ${client.fullName}`}
+                        title={`Message ${client.fullName} on WhatsApp`}
+                        className="pressable btn-whatsapp-hover inline-flex h-10 w-10 items-center justify-center rounded-xl border border-emerald-200 bg-[#ecfdf5] text-[#15803d]"
+                      >
+                        <MessageCircle className="h-4 w-4" />
+                      </a>
+
+                      {client.vehicleCount > 0 ? (
+                        <Link
+                          href={`/policies/new?clientId=${encodeURIComponent(client.id)}`}
+                          title={`Add policy for ${client.fullName}`}
+                          className="pressable btn-secondary-hover inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-[var(--text-primary)]"
+                        >
+                          <FilePlus2 className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+                          <span className="hidden xl:inline">Policy</span>
+                        </Link>
+                      ) : (
+                        <Link
+                          href={profileHref}
+                          title={`Add vehicle for ${client.fullName}`}
+                          className="pressable btn-secondary-hover inline-flex h-10 items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-white px-2.5 text-xs font-semibold text-[var(--text-primary)]"
+                        >
+                          <Plus className="h-3.5 w-3.5 text-[var(--brand-primary)]" />
+                          <span className="hidden xl:inline">Vehicle</span>
+                        </Link>
+                      )}
+
+                      <Link
+                        href={profileHref}
+                        aria-label={`Open ${client.fullName} profile`}
+                        className="pressable btn-ghost-hover inline-flex h-10 w-8 items-center justify-center rounded-xl text-slate-400"
+                      >
+                        <ChevronRight className="h-4 w-4" />
+                      </Link>
                     </div>
                   </div>
                 </div>
-
-                <div className="flex shrink-0 items-center gap-2">
-                  <div className="text-right text-xs">
-                    <span className="tabular-figures inline-flex items-center gap-1 font-semibold text-[var(--text-primary)]">
-                      <CarFront className="h-3.5 w-3.5 text-slate-400" />
-                      {pluralize(client.vehicleCount, "vehicle", "vehicles")}
-                    </span>
-                    <p className="tabular-figures text-[11px] text-[#059669]">
-                      {pluralize(client.activePolicyCount, "active", "active")}
-                    </p>
-                  </div>
-                  <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
-                </div>
-              </Link>
-            ))}
+              );
+            })}
           </div>
 
-          {hasMore ? (
-            <button
-              type="button"
-              disabled={isLoadingMore}
-              onClick={() => void handleLoadMore()}
-              className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white text-xs font-semibold text-[var(--brand-primary)]"
-            >
-              {isLoadingMore ? <PremiumSpinner className="h-4 w-4" /> : null}
-              Load more clients
-            </button>
-          ) : null}
+          <div className="flex flex-col items-center gap-2">
+            <p className="tabular-figures text-xs text-[var(--text-secondary)]">
+              Showing {new Intl.NumberFormat("en-IN").format(items.length)} of{" "}
+              {pluralize(totalCount, "client", "clients")}
+            </p>
+            {hasMore ? (
+              <button
+                type="button"
+                disabled={isLoadingMore}
+                onClick={() => void handleLoadMore()}
+                className="pressable btn-secondary-hover inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-white text-xs font-semibold text-[var(--brand-primary)]"
+              >
+                {isLoadingMore ? <PremiumSpinner className="h-4 w-4" /> : null}
+                Load more clients
+              </button>
+            ) : null}
+          </div>
         </div>
       )}
 
@@ -206,10 +571,89 @@ function ClientsDirectoryContent() {
         isOpen={isAddOpen}
         onClose={() => setIsAddOpen(false)}
         onCreated={(created) => {
-          setItems((prev) => [{ ...created, vehicleCount: 0, activePolicyCount: 0 }, ...prev]);
-          setTotalCount((c) => c + 1);
+          toast.success(`Added client ${created.fullName}`, {
+            action: {
+              label: "Add Vehicle →",
+              onClick: () => router.push(`/clients/view?id=${encodeURIComponent(created.id)}`),
+            },
+          });
+          void loadClients(searchQuery, activeSegment, activeSort);
         }}
       />
+    </div>
+  );
+}
+
+function EmptyClientsPanel({
+  searchQuery,
+  activeSegment,
+  onClearSearch,
+  onResetSegment,
+  onOpenAdd,
+}: {
+  searchQuery: string;
+  activeSegment: ClientDirectorySegment;
+  onClearSearch: () => void;
+  onResetSegment: () => void;
+  onOpenAdd: () => void;
+}) {
+  const hasSearch = searchQuery.trim().length > 0;
+
+  let title = "No clients in your ledger yet";
+  let description =
+    "Add your first motor client to start tracking vehicles, renewals, and KYC documents.";
+
+  if (hasSearch) {
+    title = "No matching clients";
+    description = `No clients matched "${searchQuery.trim()}". Try a name, 10-digit mobile, RC plate, vehicle model, or city.`;
+  } else if (activeSegment === "action_needed") {
+    title = "All caught up on renewals";
+    description = "No clients currently have lapsed policies or renewals due within the next 30 days.";
+  } else if (activeSegment === "fleet") {
+    title = "No multi-vehicle clients yet";
+    description = "Clients with 2 or more registered vehicles appear here automatically.";
+  } else if (activeSegment === "needs_setup") {
+    title = "Every client is set up";
+    description = "All clients in your ledger already have at least one vehicle and policy recorded.";
+  }
+
+  return (
+    <div className="surface-card flex flex-col items-center justify-center rounded-2xl px-4 py-12 text-center">
+      <CrayonIllustration name="empty-clients" size={96} />
+      <p className="heading-tight mt-3 text-base font-semibold text-[var(--text-primary)]">
+        {title}
+      </p>
+      <p className="prose-cap mt-1 text-xs text-[var(--text-secondary)]">{description}</p>
+      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+        {hasSearch ? (
+          <button
+            type="button"
+            onClick={onClearSearch}
+            className="pressable btn-secondary-hover inline-flex min-h-10 items-center rounded-xl border border-[var(--border-subtle)] bg-white px-4 text-xs font-semibold text-[var(--text-primary)]"
+          >
+            Clear search
+          </button>
+        ) : null}
+        {activeSegment !== "all" ? (
+          <button
+            type="button"
+            onClick={onResetSegment}
+            className="pressable btn-secondary-hover inline-flex min-h-10 items-center rounded-xl border border-[var(--border-subtle)] bg-white px-4 text-xs font-semibold text-[var(--text-primary)]"
+          >
+            Show all clients
+          </button>
+        ) : null}
+        {!hasSearch && activeSegment === "all" ? (
+          <button
+            type="button"
+            onClick={onOpenAdd}
+            className="pressable btn-primary-hover inline-flex min-h-11 items-center gap-1.5 rounded-xl bg-[var(--brand-primary)] px-4 text-xs font-semibold text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+          >
+            <Plus className="h-4 w-4" strokeWidth={2.2} />
+            Add First Client
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }
@@ -244,7 +688,6 @@ function AddClientDialog({
         subAgentName: String(fd.get("subAgentName") ?? "").trim(),
         notes: String(fd.get("notes") ?? "").trim(),
       });
-      toast.success(`Added client ${res.client.fullName}`);
       onCreated(res.client);
       form.reset();
       onClose();
@@ -346,6 +789,20 @@ function AddClientDialog({
         </div>
 
         <div>
+          <label htmlFor="cli-address" className="block text-xs font-semibold text-[var(--text-primary)]">
+            Address
+          </label>
+          <input
+            id="cli-address"
+            name="address"
+            type="text"
+            maxLength={300}
+            placeholder="Street, area, PIN code (optional)"
+            className="mt-1 min-h-11 w-full rounded-lg border border-slate-300 bg-white px-3 py-2"
+          />
+        </div>
+
+        <div>
           <label htmlFor="cli-notes" className="block text-xs font-semibold text-[var(--text-primary)]">
             Notes
           </label>
@@ -362,7 +819,7 @@ function AddClientDialog({
         <button
           type="submit"
           disabled={isSaving}
-          className="pressable inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
+          className="pressable btn-primary-hover inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-[var(--brand-primary)] px-4 text-sm font-semibold text-white disabled:opacity-60"
         >
           {isSaving ? <PremiumSpinner className="h-4 w-4" /> : null}
           Save Client

@@ -274,3 +274,26 @@ func TestPolicyTypeSupersedes(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeClientFilter(t *testing.T) {
+	got := NormalizeClientFilter(ClientFilter{
+		Search:  "  DL 10 AJ  ",
+		Segment: "ACTION_NEEDED",
+		Sort:    "expiry_asc",
+	})
+	if got.Search != "DL 10 AJ" || got.Segment != "action_needed" || got.Sort != "expiry_asc" {
+		t.Fatalf("unexpected normalized filter: %+v", got)
+	}
+
+	fallback := NormalizeClientFilter(ClientFilter{
+		Segment: "DROP TABLE clients",
+		Sort:    "1; DELETE",
+	})
+	if fallback.Segment != "all" || fallback.Sort != "recent" {
+		t.Fatalf("invalid segment/sort should fall back safely, got %+v", fallback)
+	}
+
+	if compact := NormalizeCompactSearch(" DL-10 AJ 1001 "); compact != "DL10AJ1001" {
+		t.Fatalf("NormalizeCompactSearch = %q, want DL10AJ1001", compact)
+	}
+}

@@ -144,20 +144,37 @@ export function ClientsListSkeleton() {
     >
       <span className="sr-only">Loading clients…</span>
       {Array.from({ length: 6 }).map((_, idx) => (
-        <div key={idx} className="flex items-center justify-between gap-3 p-3 sm:px-4">
-          <div className="flex min-w-0 flex-1 items-center gap-3">
-            <ShimmerBox className="h-10 w-10 shrink-0 rounded-full" />
+        <div
+          key={idx}
+          className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-4"
+        >
+          <div className="flex min-w-0 flex-1 items-start gap-3">
+            <ShimmerBox className="mt-0.5 h-10 w-10 shrink-0 rounded-full" />
             <div className="min-w-0 flex-1 space-y-2">
-              <ShimmerBox className="h-4 w-40 max-w-[70%]" />
+              <div className="flex flex-wrap items-center gap-2">
+                <ShimmerBox className="h-4 w-36 max-w-[65%]" />
+                <ShimmerBox className="h-5 w-24 rounded-full" />
+              </div>
               <div className="flex items-center gap-2">
                 <ShimmerBox className="h-3.5 w-28" />
                 <ShimmerBox className="h-3.5 w-16" />
               </div>
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <ShimmerBox className="h-7 w-36 rounded-lg" />
+                <ShimmerBox className="h-7 w-32 rounded-lg" />
+              </div>
             </div>
           </div>
-          <div className="flex shrink-0 flex-col items-end gap-1.5">
-            <ShimmerBox className="h-3.5 w-16" />
-            <ShimmerBox className="h-3 w-12" />
+          <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--border-subtle)] pt-2.5 sm:justify-end sm:border-t-0 sm:pt-0">
+            <div className="space-y-1.5 sm:text-right">
+              <ShimmerBox className="h-4 w-20 sm:ml-auto" />
+              <ShimmerBox className="h-3 w-24 sm:ml-auto" />
+            </div>
+            <div className="flex items-center gap-1.5">
+              <ShimmerBox className="h-10 w-10 rounded-xl" />
+              <ShimmerBox className="h-10 w-10 rounded-xl" />
+              <ShimmerBox className="h-10 w-20 rounded-xl" />
+            </div>
           </div>
         </div>
       ))}

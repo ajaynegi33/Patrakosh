@@ -2,6 +2,7 @@ package motor
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -239,69 +240,207 @@ func (s *Store) SearchOmnibox(ctx context.Context, rawQuery string, limit int) (
 	return matches, nil
 }
 
-// ListClients returns a paginated client list with vehicle & active policy counts.
-func (s *Store) ListClients(ctx context.Context, filter ClientFilter, todayIST time.Time) ([]ClientListItem, int, error) {
-	whereClauses := []string{"1=1"}
-	args := make([]any, 0, 4)
+// ListClients returns a paginated, enriched client list (fleet preview, nearest expiry urgency,
+// active book premium, vault doc count) plus segment summary counts for the directory filter rail.
+func (s *Store) ListClients(ctx context.Context, rawFilter ClientFilter, todayIST time.Time) ([]ClientListItem, int, ClientDirectorySummary, error) {
+	filter := NormalizeClientFilter(rawFilter)
+	args := []any{todayIST}
+	baseWhere := []string{"1=1"}
 
-	if q := strings.TrimSpace(filter.Search); q != "" {
-		args = append(args, "%"+q+"%")
-		idx := len(args)
-		whereClauses = append(whereClauses, fmt.Sprintf("(c.full_name ILIKE $%d OR c.mobile_number ILIKE $%d OR c.city ILIKE $%d)", idx, idx, idx))
+	if filter.Search != "" {
+		args = append(args, "%"+filter.Search+"%")
+		likeIdx := len(args)
+		compact := NormalizeCompactSearch(filter.Search)
+		if compact != "" {
+			args = append(args, "%"+compact+"%")
+			compactIdx := len(args)
+			baseWhere = append(baseWhere, fmt.Sprintf(`(
+				c.full_name ILIKE $%d
+				OR c.mobile_number ILIKE $%d
+				OR c.city ILIKE $%d
+				OR c.sub_agent_name ILIKE $%d
+				OR EXISTS (
+					SELECT 1 FROM vehicles v
+					WHERE v.client_id = c.id
+					  AND (
+						v.registration_number ILIKE $%d
+						OR REPLACE(v.registration_number, ' ', '') ILIKE $%d
+						OR v.make_and_model ILIKE $%d
+					  )
+				)
+			)`, likeIdx, likeIdx, likeIdx, likeIdx, likeIdx, compactIdx, likeIdx))
+		} else {
+			baseWhere = append(baseWhere, fmt.Sprintf(`(
+				c.full_name ILIKE $%d
+				OR c.mobile_number ILIKE $%d
+				OR c.city ILIKE $%d
+				OR c.sub_agent_name ILIKE $%d
+			)`, likeIdx, likeIdx, likeIdx, likeIdx))
+		}
 	}
-	if sub := strings.TrimSpace(filter.SubAgent); sub != "" {
-		args = append(args, sub)
-		whereClauses = append(whereClauses, fmt.Sprintf("LOWER(c.sub_agent_name) = LOWER($%d)", len(args)))
+	if filter.SubAgent != "" {
+		args = append(args, filter.SubAgent)
+		baseWhere = append(baseWhere, fmt.Sprintf("LOWER(c.sub_agent_name) = LOWER($%d)", len(args)))
 	}
 
-	whereSQL := strings.Join(whereClauses, " AND ")
+	baseWhereSQL := strings.Join(baseWhere, " AND ")
 
-	var totalCount int
-	if err := s.pool.QueryRow(ctx, "SELECT COUNT(*) FROM clients c WHERE "+whereSQL, args...).Scan(&totalCount); err != nil {
-		return nil, 0, fmt.Errorf("count clients: %w", err)
-	}
+	// Note: CTE scans matched clients and rolls up vehicles/policies once for both summary counts and paging.
+	// Ceiling: fine up to ~20k agency clients; if a multi-tenant agency exceeds that, add materialized rollup or indexed stats.
+	rollupCTE := fmt.Sprintf(`
+		WITH client_rollup AS (
+			SELECT
+				c.id, c.full_name, c.mobile_number, c.whatsapp_number, c.city, c.address,
+				c.sub_agent_name, c.notes, c.created_at, c.updated_at,
+				COALESCE(vstats.vehicle_count, 0)::int AS vehicle_count,
+				COALESCE(pstats.active_policy_count, 0)::int AS active_policy_count,
+				COALESCE(pstats.lapsed_policy_count, 0)::int AS lapsed_policy_count,
+				COALESCE(pstats.expiring_soon_count, 0)::int AS expiring_soon_count,
+				pstats.nearest_expiry_date,
+				COALESCE(pstats.total_book_premium_inr, 0)::float8 AS total_book_premium_inr,
+				(
+					SELECT COUNT(*)::int FROM documents d
+					WHERE d.client_id = c.id
+					   OR d.vehicle_id IN (SELECT id FROM vehicles vdoc WHERE vdoc.client_id = c.id)
+				) AS document_count
+			FROM clients c
+			LEFT JOIN LATERAL (
+				SELECT COUNT(*) AS vehicle_count
+				FROM vehicles v
+				WHERE v.client_id = c.id
+			) vstats ON TRUE
+			LEFT JOIN LATERAL (
+				SELECT
+					COUNT(*) FILTER (WHERE p.policy_expiry_date >= $1::date) AS active_policy_count,
+					COUNT(*) FILTER (WHERE p.policy_expiry_date < $1::date) AS lapsed_policy_count,
+					COUNT(*) FILTER (WHERE p.policy_expiry_date >= $1::date AND p.policy_expiry_date <= ($1::date + 30)) AS expiring_soon_count,
+					MIN(p.policy_expiry_date) AS nearest_expiry_date,
+					COALESCE(SUM(p.gross_premium_inr), 0) AS total_book_premium_inr
+				FROM policies p
+				INNER JOIN vehicles vp ON vp.id = p.vehicle_id
+				WHERE vp.client_id = c.id
+				  AND p.renewal_status NOT IN ('RENEWED', 'LOST')
+			) pstats ON TRUE
+			WHERE %s
+		)
+	`, baseWhereSQL)
 
-	args = append(args, todayIST, filter.Limit, filter.Offset)
-	todayIdx := len(args) - 2
-	limitIdx := len(args) - 1
-	offsetIdx := len(args)
-
-	listSQL := fmt.Sprintf(`
+	summarySQL := rollupCTE + `
 		SELECT
-			c.id, c.full_name, c.mobile_number, c.whatsapp_number, c.city, c.address,
-			c.sub_agent_name, c.notes, c.created_at, c.updated_at,
-			(SELECT COUNT(*) FROM vehicles v WHERE v.client_id = c.id) AS vehicle_count,
-			(SELECT COUNT(*) FROM policies p INNER JOIN vehicles v ON v.id = p.vehicle_id
-			 WHERE v.client_id = c.id AND p.renewal_status NOT IN ('RENEWED', 'LOST') AND p.policy_expiry_date >= $%d) AS active_policy_count
-		FROM clients c
-		WHERE %s
-		ORDER BY c.created_at DESC
-		LIMIT $%d OFFSET $%d
-	`, todayIdx, whereSQL, limitIdx, offsetIdx)
+			COUNT(*)::int AS total_clients,
+			COUNT(*) FILTER (WHERE lapsed_policy_count > 0 OR expiring_soon_count > 0)::int AS action_needed_count,
+			COUNT(*) FILTER (WHERE vehicle_count >= 2)::int AS fleet_count,
+			COUNT(*) FILTER (WHERE vehicle_count = 0 OR (active_policy_count = 0 AND lapsed_policy_count = 0))::int AS needs_setup_count
+		FROM client_rollup
+	`
+	var summary ClientDirectorySummary
+	if err := s.pool.QueryRow(ctx, summarySQL, args...).Scan(
+		&summary.TotalClients,
+		&summary.ActionNeededCount,
+		&summary.FleetCount,
+		&summary.NeedsSetupCount,
+	); err != nil {
+		return nil, 0, ClientDirectorySummary{}, fmt.Errorf("count clients summary: %w", err)
+	}
 
-	rows, err := s.pool.Query(ctx, listSQL, args...)
+	segmentWhere := "1=1"
+	totalCount := summary.TotalClients
+	switch filter.Segment {
+	case "action_needed":
+		segmentWhere = "(lapsed_policy_count > 0 OR expiring_soon_count > 0)"
+		totalCount = summary.ActionNeededCount
+	case "fleet":
+		segmentWhere = "vehicle_count >= 2"
+		totalCount = summary.FleetCount
+	case "needs_setup":
+		segmentWhere = "(vehicle_count = 0 OR (active_policy_count = 0 AND lapsed_policy_count = 0))"
+		totalCount = summary.NeedsSetupCount
+	}
+
+	orderBy := "r.created_at DESC"
+	switch filter.Sort {
+	case "expiry_asc":
+		orderBy = "r.nearest_expiry_date ASC NULLS LAST, r.created_at DESC"
+	case "premium_desc":
+		orderBy = "r.total_book_premium_inr DESC, r.vehicle_count DESC, r.created_at DESC"
+	case "name_asc":
+		orderBy = "LOWER(r.full_name) ASC, r.created_at DESC"
+	}
+
+	pageArgs := append(append([]any{}, args...), filter.Limit, filter.Offset)
+	limitIdx := len(pageArgs) - 1
+	offsetIdx := len(pageArgs)
+
+	listSQL := rollupCTE + fmt.Sprintf(`
+		SELECT
+			r.id, r.full_name, r.mobile_number, r.whatsapp_number, r.city, r.address,
+			r.sub_agent_name, r.notes, r.created_at, r.updated_at,
+			r.vehicle_count, r.active_policy_count, r.lapsed_policy_count, r.expiring_soon_count,
+			r.nearest_expiry_date, r.total_book_premium_inr, r.document_count,
+			COALESCE((
+				SELECT json_agg(vp_row)
+				FROM (
+					SELECT
+						v.id AS "id",
+						v.registration_number AS "registrationNumber",
+						v.is_unregistered_new AS "isUnregisteredNew",
+						v.vehicle_category AS "vehicleCategory",
+						v.vehicle_subtype AS "vehicleSubtype",
+						v.fuel_type AS "fuelType",
+						v.make_and_model AS "makeAndModel"
+					FROM vehicles v
+					WHERE v.client_id = r.id
+					ORDER BY v.created_at DESC
+					LIMIT 3
+				) vp_row
+			), '[]'::json) AS vehicle_previews
+		FROM client_rollup r
+		WHERE %s
+		ORDER BY %s
+		LIMIT $%d OFFSET $%d
+	`, segmentWhere, orderBy, limitIdx, offsetIdx)
+
+	rows, err := s.pool.Query(ctx, listSQL, pageArgs...)
 	if err != nil {
-		return nil, 0, fmt.Errorf("list clients: %w", err)
+		return nil, 0, ClientDirectorySummary{}, fmt.Errorf("list clients: %w", err)
 	}
 	defer rows.Close()
 
 	items := make([]ClientListItem, 0, filter.Limit)
 	for rows.Next() {
 		var item ClientListItem
+		var nearestExp *time.Time
+		var previewsRaw []byte
 		if err := rows.Scan(
 			&item.ID, &item.FullName, &item.MobileNumber, &item.WhatsAppNumber,
 			&item.City, &item.Address, &item.SubAgentName, &item.Notes,
-			&item.CreatedAt, &item.UpdatedAt, &item.VehicleCount, &item.ActivePolicyCount,
+			&item.CreatedAt, &item.UpdatedAt,
+			&item.VehicleCount, &item.ActivePolicyCount, &item.LapsedPolicyCount, &item.ExpiringSoonCount,
+			&nearestExp, &item.TotalBookPremiumINR, &item.DocumentCount,
+			&previewsRaw,
 		); err != nil {
-			return nil, 0, fmt.Errorf("scan client list item: %w", err)
+			return nil, 0, ClientDirectorySummary{}, fmt.Errorf("scan client list item: %w", err)
+		}
+		if nearestExp != nil {
+			iso := FormatISODate(*nearestExp)
+			item.NearestExpiryDate = &iso
+			days, bucket := ClassifyRenewalUrgency(*nearestExp, todayIST)
+			item.DaysToNearestExpiry = &days
+			item.NearestUrgencyBucket = bucket
+		}
+		item.VehiclePreviews = make([]ClientVehiclePreview, 0)
+		if len(previewsRaw) > 0 {
+			if err := json.Unmarshal(previewsRaw, &item.VehiclePreviews); err != nil {
+				return nil, 0, ClientDirectorySummary{}, fmt.Errorf("decode vehicle previews: %w", err)
+			}
 		}
 		items = append(items, item)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("iterate clients: %w", err)
+		return nil, 0, ClientDirectorySummary{}, fmt.Errorf("iterate clients: %w", err)
 	}
 
-	return items, totalCount, nil
+	return items, totalCount, summary, nil
 }
 
 func (s *Store) CreateClient(ctx context.Context, input CreateClientInput) (Client, error) {

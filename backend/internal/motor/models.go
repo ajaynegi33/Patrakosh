@@ -33,10 +33,35 @@ type Client struct {
 	UpdatedAt      time.Time `json:"updatedAt"`
 }
 
+type ClientVehiclePreview struct {
+	ID                 string `json:"id"`
+	RegistrationNumber string `json:"registrationNumber"`
+	IsUnregisteredNew  bool   `json:"isUnregisteredNew"`
+	VehicleCategory    string `json:"vehicleCategory"`
+	VehicleSubtype     string `json:"vehicleSubtype"`
+	FuelType           string `json:"fuelType"`
+	MakeAndModel       string `json:"makeAndModel"`
+}
+
 type ClientListItem struct {
 	Client
-	VehicleCount      int `json:"vehicleCount"`
-	ActivePolicyCount int `json:"activePolicyCount"`
+	VehicleCount         int                    `json:"vehicleCount"`
+	ActivePolicyCount    int                    `json:"activePolicyCount"`
+	LapsedPolicyCount    int                    `json:"lapsedPolicyCount"`
+	ExpiringSoonCount    int                    `json:"expiringSoonCount"`
+	NearestExpiryDate    *string                `json:"nearestExpiryDate,omitempty"`
+	DaysToNearestExpiry  *int                   `json:"daysToNearestExpiry,omitempty"`
+	NearestUrgencyBucket string                 `json:"nearestUrgencyBucket,omitempty"`
+	TotalBookPremiumINR  float64                `json:"totalBookPremiumInr"`
+	DocumentCount        int                    `json:"documentCount"`
+	VehiclePreviews      []ClientVehiclePreview `json:"vehiclePreviews"`
+}
+
+type ClientDirectorySummary struct {
+	TotalClients      int `json:"totalClients"`
+	ActionNeededCount int `json:"actionNeededCount"`
+	FleetCount        int `json:"fleetCount"`
+	NeedsSetupCount   int `json:"needsSetupCount"`
 }
 
 type Vehicle struct {
@@ -161,6 +186,8 @@ type OmniboxMatch struct {
 type ClientFilter struct {
 	Search   string
 	SubAgent string
+	Segment  string // all | action_needed | fleet | needs_setup
+	Sort     string // recent | expiry_asc | premium_desc | name_asc
 	Limit    int
 	Offset   int
 }

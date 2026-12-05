@@ -249,6 +249,8 @@ a,
 
   .btn-whatsapp-hover:hover:not(:disabled) {
     background-color: #15803d;
+    border-color: #15803d;
+    color: #ffffff;
   }
 
   .btn-amber-hover:hover:not(:disabled) {
