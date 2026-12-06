@@ -31,13 +31,21 @@ type ServerConfig struct {
 	AllowedOrigins     []string
 	SessionTTL         time.Duration
 	TrustedProxyHeader string
+	IsLambda           bool
+	SkipMigrations     bool
+	DBMaxConns         int32
+	DBMinConns         int32
+	DBSimpleProtocol   bool
 	R2                 R2Config
 }
 
 // Load reads configuration from environment variables, falling back to a local .env file if present.
 func Load() (ServerConfig, error) {
-	if err := loadDotEnvIfPresent(".env", "../.env"); err != nil {
-		return ServerConfig{}, err
+	isLambda := strings.TrimSpace(os.Getenv("AWS_LAMBDA_RUNTIME_API")) != ""
+	if !isLambda {
+		if err := loadDotEnvIfPresent(".env", "../.env"); err != nil {
+			return ServerConfig{}, err
+		}
 	}
 
 	appEnvironment := getEnvOrDefault("APP_ENV", "development")
@@ -71,6 +79,33 @@ func Load() (ServerConfig, error) {
 		return ServerConfig{}, fmt.Errorf("unsupported TRUSTED_PROXY_HEADER %q", trustedProxyHeader)
 	}
 
+	// Lambda defaults keep cold starts lean and prevent parallel instances from exhausting Postgres connections.
+	skipMigrations, err := parseBoolEnv("SKIP_MIGRATIONS", isLambda)
+	if err != nil {
+		return ServerConfig{}, err
+	}
+
+	defaultMaxConns := 10
+	defaultMinConns := 1
+	if isLambda {
+		defaultMaxConns = 2
+		defaultMinConns = 0
+	}
+
+	dbMaxConns, err := parseIntRangeEnv("DB_MAX_CONNS", defaultMaxConns, 1, 50)
+	if err != nil {
+		return ServerConfig{}, err
+	}
+	dbMinConns, err := parseIntRangeEnv("DB_MIN_CONNS", defaultMinConns, 0, dbMaxConns)
+	if err != nil {
+		return ServerConfig{}, err
+	}
+
+	dbSimpleProtocol, err := parseBoolEnv("DB_SIMPLE_PROTOCOL", isLambda)
+	if err != nil {
+		return ServerConfig{}, err
+	}
+
 	r2Cfg := R2Config{
 		AccountID:       strings.TrimSpace(os.Getenv("R2_ACCOUNT_ID")),
 		BucketName:      strings.TrimSpace(os.Getenv("R2_BUCKET_NAME")),
@@ -89,8 +124,37 @@ func Load() (ServerConfig, error) {
 		AllowedOrigins:     allowedOrigins,
 		SessionTTL:         time.Duration(sessionTTLHours) * time.Hour,
 		TrustedProxyHeader: trustedProxyHeader,
+		IsLambda:           isLambda,
+		SkipMigrations:     skipMigrations,
+		DBMaxConns:         int32(dbMaxConns),
+		DBMinConns:         int32(dbMinConns),
+		DBSimpleProtocol:   dbSimpleProtocol,
 		R2:                 r2Cfg,
 	}, nil
+}
+
+func parseBoolEnv(key string, fallback bool) (bool, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.ParseBool(raw)
+	if err != nil {
+		return false, fmt.Errorf("invalid %s %q: must be true or false", key, raw)
+	}
+	return parsed, nil
+}
+
+func parseIntRangeEnv(key string, fallback int, minVal int, maxVal int) (int, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+	parsed, err := strconv.Atoi(raw)
+	if err != nil || parsed < minVal || parsed > maxVal {
+		return 0, fmt.Errorf("invalid %s %q: must be between %d and %d", key, raw, minVal, maxVal)
+	}
+	return parsed, nil
 }
 
 func getEnvOrDefault(key string, fallback string) string {

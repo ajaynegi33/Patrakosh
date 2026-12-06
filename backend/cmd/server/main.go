@@ -13,6 +13,9 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/aws/aws-lambda-go/lambda"
+	"github.com/aws/aws-lambda-go/lambdaurl"
+
 	"patrakosh/backend/internal/auth"
 	"patrakosh/backend/internal/config"
 	"patrakosh/backend/internal/database"
@@ -36,19 +39,27 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := database.Connect(ctx, cfg.DatabaseURL)
+	pool, err := database.ConnectWithOptions(ctx, cfg.DatabaseURL, database.PoolOptions{
+		MaxConns:       cfg.DBMaxConns,
+		MinConns:       cfg.DBMinConns,
+		SimpleProtocol: cfg.DBSimpleProtocol,
+	})
 	if err != nil {
 		logger.Error("failed to connect to PostgreSQL", "error", err)
 		os.Exit(1)
 	}
 	defer pool.Close()
 
-	appliedMigrations, err := database.RunMigrations(ctx, pool)
-	if err != nil {
-		logger.Error("failed to run migrations", "error", err)
-		os.Exit(1)
+	if *migrateOnly || !cfg.SkipMigrations {
+		appliedMigrations, err := database.RunMigrations(ctx, pool)
+		if err != nil {
+			logger.Error("failed to run migrations", "error", err)
+			os.Exit(1)
+		}
+		logger.Info("database ready", "applied_migrations", appliedMigrations)
+	} else {
+		logger.Info("database ready", "migrations", "skipped")
 	}
-	logger.Info("database ready", "applied_migrations", appliedMigrations)
 
 	if *migrateOnly {
 		return
@@ -111,9 +122,24 @@ func main() {
 	documentHandler.RegisterRoutes(mux)
 
 	corsMiddleware := httpapi.NewCORSMiddlewareWithOptions(cfg.AllowedOrigins, cfg.AppEnvironment == "development")
+	rootHandler := httpapi.SecurityHeadersMiddleware(corsMiddleware(mux))
+
+	if cfg.IsLambda {
+		stop()
+		logger.Info("patrakosh api starting in aws lambda function url mode", "env", cfg.AppEnvironment)
+		lambdaurl.Start(
+			rootHandler,
+			lambda.WithEnableSIGTERM(func() {
+				logger.Info("aws lambda sigterm received; closing database pool")
+				pool.Close()
+			}),
+		)
+		return
+	}
+
 	server := &http.Server{
 		Addr:              fmt.Sprintf(":%d", cfg.ServerPort),
-		Handler:           httpapi.SecurityHeadersMiddleware(corsMiddleware(mux)),
+		Handler:           rootHandler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,

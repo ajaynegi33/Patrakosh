@@ -1,8 +1,9 @@
 module patrakosh/backend
 
-go 1.24
+go 1.26
 
 require (
+	github.com/aws/aws-lambda-go v1.55.1
 	github.com/jackc/pgx/v5 v5.7.4
 	golang.org/x/crypto v0.31.0
 )

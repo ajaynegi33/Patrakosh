@@ -36,7 +36,42 @@ Stage 1 (Indian Motor Vehicle Insurance) runs cleanly on **Vercel Free Tier** (N
 
 ---
 
-## 3. Deploy Go Backend (`backend/Dockerfile`)
+## 3. Deploy Go Backend
+
+### Option A (Recommended Serverless): AWS Lambda (`provided.al2023`, ARM64 ZIP + Function URL)
+1. **Run migrations once** against your **direct (non-pooled)** PostgreSQL URL before deploying (Lambda auto-skips migrations on cold start):
+   ```bash
+   cd backend && DATABASE_URL="postgres://DIRECT-HOST/patrakosh?sslmode=require" go run ./cmd/server -migrate-only
+   ```
+2. **Build the ARM64 Lambda ZIP** (single native `bootstrap` binary, zero Lambda layers):
+   ```bash
+   ./backend/scripts/build-lambda-zip.sh
+   ```
+   This produces `backend/bin/patrakosh-lambda-arm64.zip`.
+3. **Create the Lambda Function** in AWS Console (**Region: `ap-south-1` Mumbai**):
+   - **Runtime:** `Amazon Linux 2023` (`provided.al2023`)
+   - **Architecture:** `arm64` (AWS Graviton2)
+   - **Upload code:** Upload `backend/bin/patrakosh-lambda-arm64.zip` (Handler: `bootstrap`)
+   - **Memory:** `512 MB` – `1024 MB` *(Argon2id login hashing uses 64 MiB RAM + 4 threads)*
+   - **Timeout:** `60` – `120` seconds *(for bulk CSV imports and streaming CSV exports)*
+   - **CloudWatch Logs retention:** Set log group retention to `7` or `14` days
+4. **Enable Lambda Function URL** (*Configuration → Function URL → Create function URL*):
+   - **Auth type:** `NONE` *(Patrakosh enforces Bearer session auth inside Go)*
+   - **Invoke mode:** **`RESPONSE_STREAM`** *(required by `lambdaurl.Start` and streaming CSV exports)*
+   - **Configure cross-origin resource sharing (CORS):** Leave **unchecked / OFF** *(Go's CORS middleware already sends the headers; enabling both duplicates headers and breaks browsers)*
+5. **Set Lambda Environment Variables** (*Configuration → Environment variables*):
+   - `APP_ENV=production`
+   - `DATABASE_URL=postgres://...?sslmode=require` *(use your cloud Postgres **pooled** URL; Lambda auto-enables `SKIP_MIGRATIONS=true`, `DB_MAX_CONNS=2`, `DB_MIN_CONNS=0`, and `DB_SIMPLE_PROTOCOL=true`)*
+   - `ALLOWED_ORIGINS=https://YOUR-PROJECT.vercel.app`
+   - `SESSION_TTL_HOURS=168`
+   - `R2_ACCOUNT_ID=...`
+   - `R2_BUCKET_NAME=patrakosh-documents`
+   - `R2_ACCESS_KEY_ID=...`
+   - `R2_SECRET_ACCESS_KEY=...`
+   - *(Only set `TRUSTED_PROXY_HEADER=CF-Connecting-IP` if you place Cloudflare in front of the Function URL; for a direct Function URL, leave it empty so Go uses AWS's verified `SourceIP`.)*
+6. Verify `GET https://<your-id>.lambda-url.ap-south-1.on.aws/healthz` returns `{"database":"connected","service":"patrakosh-api","status":"ok"}`.
+
+### Option B (Always-On Container): Docker (`backend/Dockerfile`)
 Deploy `/backend` on Fly.io, Render, Railway, or any ₹450–₹700/mo Linux VPS using `backend/Dockerfile`.
 
 Set these environment variables on your Go host:

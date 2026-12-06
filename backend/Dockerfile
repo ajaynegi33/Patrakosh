@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # Ultra-lightweight 2-stage build for Patrakosh Go API (~15 MB image, <40 MB idle RAM)
 
-FROM golang:1.25-alpine AS builder
+FROM golang:1.26-alpine AS builder
 WORKDIR /src
 
 COPY go.mod go.sum ./
