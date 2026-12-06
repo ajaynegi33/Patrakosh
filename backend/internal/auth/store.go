@@ -396,37 +396,6 @@ func (s *Store) RevokeAllUserSessions(ctx context.Context, userID string) error 
 	return nil
 }
 
-// PruneExpiredSessions deletes stale expired/revoked sessions older than 30 days to keep DB storage small.
-func (s *Store) PruneExpiredSessions(ctx context.Context) (int64, error) {
-	tag, err := s.pool.Exec(
-		ctx,
-		`DELETE FROM sessions
-		 WHERE expires_at < NOW() - INTERVAL '30 days'
-		    OR (revoked_at IS NOT NULL AND revoked_at < NOW() - INTERVAL '30 days')`,
-	)
-	if err != nil {
-		return 0, fmt.Errorf("prune expired sessions: %w", err)
-	}
-	return tag.RowsAffected(), nil
-}
-
-// PruneOldAuditLogs deletes audit trail rows older than retentionDays (e.g. 365) so audit_logs never grows unbounded.
-func (s *Store) PruneOldAuditLogs(ctx context.Context, retentionDays int) (int64, error) {
-	if retentionDays < 30 {
-		retentionDays = 30
-	}
-	tag, err := s.pool.Exec(
-		ctx,
-		`DELETE FROM audit_logs
-		 WHERE created_at < NOW() - ($1 * INTERVAL '1 day')`,
-		retentionDays,
-	)
-	if err != nil {
-		return 0, fmt.Errorf("prune old audit logs: %w", err)
-	}
-	return tag.RowsAffected(), nil
-}
-
 // WriteAuditLog records a security-relevant event in audit_logs.
 func (s *Store) WriteAuditLog(
 	ctx context.Context,
