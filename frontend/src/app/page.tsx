@@ -122,21 +122,6 @@ export default function HomePage() {
             <PatrakoshLogo size="sm" showTagline />
           </Link>
 
-          <nav
-            aria-label="Homepage sections"
-            className="hidden items-center gap-7 text-sm font-medium text-[var(--text-secondary)] md:flex"
-          >
-            <a href="#demo" className="link-hover py-2">
-              Live preview
-            </a>
-            <a href="#daily-work" className="link-hover py-2">
-              Daily workflow
-            </a>
-            <a href="#document-safety" className="link-hover py-2">
-              Document safety
-            </a>
-          </nav>
-
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
             {isSignedIn ? (
               <Link
@@ -176,8 +161,9 @@ export default function HomePage() {
             </p>
 
             <h1 className="heading-tight mt-3 text-balance text-3xl font-extrabold text-[var(--text-primary)] sm:text-5xl">
-              <span className="relative inline-block">
-                <span className="relative z-10">Never miss a motor renewal.</span>
+              Never miss a{" "}
+              <span className="relative inline-block whitespace-nowrap">
+                <span className="relative z-10">motor renewal</span>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src="/illustrations/scribble-hero-underline.svg"
@@ -187,10 +173,11 @@ export default function HomePage() {
                   height={56}
                   decoding="async"
                   draggable={false}
-                  className="pointer-events-none absolute -bottom-2.5 left-1/2 h-auto w-[102%] max-w-[340px] -translate-x-1/2 select-none opacity-85 sm:-bottom-3.5 sm:max-w-[440px]"
+                  className="pointer-events-none absolute -bottom-1.5 left-0 z-0 h-2.5 w-full select-none opacity-90 sm:-bottom-2 sm:h-3"
                 />
-              </span>{" "}
-              Never hunt through WhatsApp for an RC again.
+              </span>
+              .
+              <br className="hidden sm:inline" /> Never hunt WhatsApp for an RC again.
             </h1>
 
             <p className="mx-auto mt-5 max-w-[62ch] text-pretty text-base leading-[1.6] text-[var(--text-secondary)] sm:text-lg">

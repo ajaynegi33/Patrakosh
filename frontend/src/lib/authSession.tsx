@@ -71,16 +71,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    if (!parsed?.accessToken) {
+    if (
+      !parsed?.accessToken ||
+      (parsed.expiresAt && new Date(parsed.expiresAt).getTime() <= Date.now())
+    ) {
       clearSession();
       setIsLoading(false);
       return;
     }
 
-    // Hydrate optimistically then verify token live against Go /api/v1/auth/me.
-    setAccessToken(parsed.accessToken);
-    setUser(parsed.user ?? null);
-
+    // Verify stored token live against Go /api/v1/auth/me before marking the session active.
     fetchCurrentUser(parsed.accessToken)
       .then((res) => {
         if (!active) return;
@@ -90,6 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           user: res.user,
         };
         window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(refreshed));
+        setAccessToken(parsed!.accessToken);
         setUser(res.user);
       })
       .catch(() => {

@@ -14,7 +14,7 @@ import { useFormAriaSync } from "@/lib/useFormAriaSync";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { user, setSession } = useAuth();
+  const { user, isLoading: isAuthLoading, setSession } = useAuth();
   const formRef = useRef<HTMLFormElement>(null);
   useFormAriaSync(formRef);
 
@@ -26,6 +26,9 @@ export default function LoginPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
+    if (isAuthLoading) {
+      return;
+    }
     if (user) {
       router.replace("/renewals");
       return;
@@ -52,7 +55,7 @@ export default function LoginPage() {
     return () => {
       active = false;
     };
-  }, [retryTick, router, user]);
+  }, [isAuthLoading, retryTick, router, user]);
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
