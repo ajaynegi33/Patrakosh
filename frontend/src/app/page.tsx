@@ -111,9 +111,9 @@ export default function HomePage() {
 
   return (
     <div className="min-h-[100dvh] bg-[var(--surface-canvas)] text-[var(--text-primary)]">
-      {/* Section 0: Clean Sticky Top Bar */}
+      {/* Section 0: Free-Width Sticky Top Bar */}
       <header className="sticky top-0 z-30 border-b border-[var(--border-subtle)] bg-white/95 backdrop-blur-sm">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+        <div className="flex w-full items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
           <Link
             href="/"
             aria-label="Patrakosh — Motor Agency Desk"
@@ -154,8 +154,8 @@ export default function HomePage() {
 
       <main>
         {/* Section 1: Hero Banner (Focused so interactive demo peeks above the fold) */}
-        <section className="mx-auto max-w-6xl px-4 pt-10 pb-8 sm:px-6 sm:pt-14 sm:pb-10">
-          <div className="mx-auto max-w-3xl text-center">
+        <section className="mx-auto max-w-[1400px] px-4 pt-10 pb-8 sm:px-6 sm:pt-14 sm:pb-10 lg:px-8">
+          <div className="mx-auto max-w-4xl text-center">
             <p className="text-xs font-semibold tracking-wider text-[var(--brand-interactive)] uppercase">
               Built for Indian motor insurance agents &amp; agencies
             </p>
@@ -241,7 +241,7 @@ export default function HomePage() {
         </section>
 
         {/* Section 2: Interactive Product Demo */}
-        <section id="demo" aria-label="Interactive Patrakosh Renewals Desk preview" className="mx-auto max-w-6xl px-4 pb-16 sm:px-6 sm:pb-24">
+        <section id="demo" aria-label="Interactive Patrakosh Renewals Desk preview" className="mx-auto max-w-[1400px] px-4 pb-16 sm:px-6 sm:pb-24 lg:px-8">
           <InteractiveDeskDemo />
         </section>
 
@@ -250,7 +250,7 @@ export default function HomePage() {
           id="daily-work"
           className="border-y border-[var(--border-subtle)] bg-white py-16 sm:py-24"
         >
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <div className="mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl">
               <p className="text-xs font-semibold tracking-wider text-[var(--brand-interactive)] uppercase">
                 How your daily work gets easier
@@ -327,7 +327,7 @@ export default function HomePage() {
         </section>
 
         {/* Section 4: Built for Every Indian Motor Vehicle */}
-        <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
+        <section className="mx-auto max-w-[1400px] px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
           <div className="max-w-2xl">
             <p className="text-xs font-semibold tracking-wider text-[var(--brand-interactive)] uppercase">
               Made for Indian motor insurance
@@ -378,7 +378,7 @@ export default function HomePage() {
           id="document-safety"
           className="border-y border-[var(--border-subtle)] bg-white py-16 sm:py-24"
         >
-          <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <div className="mx-auto max-w-[1400px] px-4 sm:px-6 lg:px-8">
             <div className="max-w-2xl">
               <p className="text-xs font-semibold tracking-wider text-[var(--brand-interactive)] uppercase">
                 Document safety &amp; ownership
@@ -414,7 +414,7 @@ export default function HomePage() {
         </section>
 
         {/* Section 6: Switch From Excel in 2 Minutes */}
-        <section className="mx-auto max-w-6xl px-4 py-16 sm:px-6 sm:py-20">
+        <section className="mx-auto max-w-[1400px] px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
           <div className="surface-card rounded-2xl p-6 sm:p-10">
             <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-center sm:justify-between">
               <div className="max-w-2xl">
@@ -454,7 +454,7 @@ export default function HomePage() {
         </section>
 
         {/* Section 7: Calm Final CTA */}
-        <section className="mx-auto max-w-6xl px-4 pb-16 sm:px-6 sm:pb-20">
+        <section className="mx-auto max-w-[1400px] px-4 pb-16 sm:px-6 sm:pb-20 lg:px-8">
           <div className="rounded-2xl border border-[#a7f3d0] bg-[#ecfdf5] px-6 py-10 text-center sm:px-10 sm:py-14">
             <div className="mx-auto max-w-2xl">
               <div className="relative inline-flex items-start justify-center">
@@ -503,7 +503,7 @@ export default function HomePage() {
 
       {/* Minimal Footer */}
       <footer className="border-t border-[var(--border-subtle)] bg-white">
-        <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-4 py-8 text-center sm:flex-row sm:px-6 sm:text-left">
+        <div className="mx-auto flex max-w-[1400px] flex-col items-center justify-between gap-4 px-4 py-8 text-center sm:flex-row sm:px-6 sm:text-left lg:px-8">
           <div className="flex items-center gap-3">
             <PatrakoshLogo size="sm" />
             <span className="text-xs text-[var(--text-secondary)]">

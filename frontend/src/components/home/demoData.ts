@@ -2,6 +2,7 @@ import type {
   DocumentType,
   FuelType,
   PolicyType,
+  RenewalStatus,
   UrgencyBucket,
   VehicleCategory,
   VehicleSubtype,
@@ -37,9 +38,18 @@ export interface DemoRenewalItem {
   nextNcbPercent: number;
   ncbNote?: string;
   grossPremiumInr: number;
+  defaultStatus: RenewalStatus;
   defaultNote: string;
   documents: readonly DemoVaultDocument[];
 }
+
+export const DEMO_STATUS_OPTIONS: ReadonlyArray<{ value: RenewalStatus; label: string }> = [
+  { value: "ACTIVE", label: "Active" },
+  { value: "PENDING", label: "Pending" },
+  { value: "CONTACTED", label: "Contacted" },
+  { value: "QUOTE_SENT", label: "Quote Sent" },
+  { value: "LOST", label: "Lost" },
+];
 
 export const DEMO_POLICIES: readonly DemoRenewalItem[] = [
   {
@@ -60,6 +70,7 @@ export const DEMO_POLICIES: readonly DemoRenewalItem[] = [
     nextNcbPercent: 0,
     ncbNote: "Inspection needed",
     grossPremiumInr: 18450,
+    defaultStatus: "CONTACTED",
     defaultNote: "Client asked for evening inspection slot near Dwarka.",
     documents: [
       {
@@ -117,6 +128,7 @@ export const DEMO_POLICIES: readonly DemoRenewalItem[] = [
     currentNcbPercent: 20,
     nextNcbPercent: 25,
     grossPremiumInr: 24800,
+    defaultStatus: "QUOTE_SENT",
     defaultNote: "Commercial fleet client — renew before Friday trip.",
     documents: [
       {
@@ -174,6 +186,7 @@ export const DEMO_POLICIES: readonly DemoRenewalItem[] = [
     currentNcbPercent: 35,
     nextNcbPercent: 45,
     grossPremiumInr: 21200,
+    defaultStatus: "PENDING",
     defaultNote: "Requested Zero Dep + Battery Protect quote on WhatsApp.",
     documents: [
       {
@@ -224,6 +237,7 @@ export const DEMO_POLICIES: readonly DemoRenewalItem[] = [
     currentNcbPercent: 20,
     nextNcbPercent: 25,
     grossPremiumInr: 1890,
+    defaultStatus: "ACTIVE",
     defaultNote: "Paid via UPI last year — prefers quick WhatsApp link.",
     documents: [
       {
@@ -273,6 +287,7 @@ export const DEMO_POLICIES: readonly DemoRenewalItem[] = [
     currentNcbPercent: 0,
     nextNcbPercent: 20,
     grossPremiumInr: 32400,
+    defaultStatus: "ACTIVE",
     defaultNote: "Include CNG kit endorsement in renewal quote.",
     documents: [
       {
@@ -321,6 +336,7 @@ export const DEMO_POLICIES: readonly DemoRenewalItem[] = [
     currentNcbPercent: 50,
     nextNcbPercent: 50,
     grossPremiumInr: 54900,
+    defaultStatus: "ACTIVE",
     defaultNote: "50% NCB protected — send courtesy quote 20 days early.",
     documents: [
       {
@@ -369,6 +385,74 @@ export const DEMO_SUMMARY = {
   monthPipelineInr: DEMO_POLICIES.reduce((sum, p) => sum + p.grossPremiumInr, 0),
   activeBookCount: DEMO_POLICIES.length,
 } as const;
+
+export interface DemoStaffAccount {
+  id: string;
+  fullName: string;
+  email: string;
+  role: "OWNER" | "STAFF";
+  defaultActive: boolean;
+  permissionNote: string;
+}
+
+export const DEMO_STAFF_ACCOUNTS: readonly DemoStaffAccount[] = [
+  {
+    id: "staff-owner",
+    fullName: "Ajay Sharma",
+    email: "ajay@sharmamotor.in",
+    role: "OWNER",
+    defaultActive: true,
+    permissionNote: "Full access · Excel export & staff control",
+  },
+  {
+    id: "staff-ramesh",
+    fullName: "Ramesh Verma",
+    email: "ramesh@sharmamotor.in",
+    role: "STAFF",
+    defaultActive: true,
+    permissionNote: "Renewals & WhatsApp only · Bulk Excel export blocked",
+  },
+];
+
+export interface DemoImportRow {
+  rowNum: number;
+  clientName: string;
+  plate: string;
+  vehicle: string;
+  insurer: string;
+  expiry: string;
+  premiumInr: number;
+}
+
+export const DEMO_IMPORT_PREVIEW_ROWS: readonly DemoImportRow[] = [
+  {
+    rowNum: 1,
+    clientName: "Deepak Malhotra",
+    plate: "DL 3C BK 7291",
+    vehicle: "Maruti Brezza ZXi",
+    insurer: "HDFC ERGO",
+    expiry: "18 Dec 2026",
+    premiumInr: 14250,
+  },
+  {
+    rowNum: 2,
+    clientName: "Kavita Deshmukh",
+    plate: "MH 14 GX 2045",
+    vehicle: "Honda Activa 125",
+    insurer: "Go Digit",
+    expiry: "24 Dec 2026",
+    premiumInr: 2140,
+  },
+  {
+    rowNum: 3,
+    clientName: "Harpreet Singh",
+    plate: "PB 10 TR 6618",
+    vehicle: "Ashok Leyland Dost",
+    insurer: "New India Assurance",
+    expiry: "29 Dec 2026",
+    premiumInr: 27900,
+  },
+];
 
 export interface FleetShowcaseItem {
   id: string;
