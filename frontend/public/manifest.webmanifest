@@ -2,7 +2,7 @@
   "name": "Patrakosh — Motor Insurance Agency Workspace",
   "short_name": "Patrakosh",
   "description": "Fast, mobile-native motor insurance renewal and private document vault for Indian agencies.",
-  "start_url": "/",
+  "start_url": "/renewals",
   "display": "standalone",
   "background_color": "#f8f9fa",
   "theme_color": "#f8f9fa",

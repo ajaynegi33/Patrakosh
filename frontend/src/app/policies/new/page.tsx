@@ -499,7 +499,7 @@ function NewPolicyFormContent() {
 
   const backHref = preselectedClientId
     ? `/clients/view?id=${encodeURIComponent(preselectedClientId)}`
-    : "/";
+    : "/renewals";
   const backLabel = preselectedClientId ? "Client profile" : "Renewals";
 
   return (

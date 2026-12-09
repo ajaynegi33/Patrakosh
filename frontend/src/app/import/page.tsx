@@ -66,7 +66,7 @@ function ImportExportContent() {
           Bulk CSV import and export are restricted to the Agency Owner to protect client records.
         </p>
         <Link
-          href="/"
+          href="/renewals"
           className="mt-4 inline-flex items-center gap-1 text-xs font-semibold text-[var(--brand-interactive)] underline"
         >
           <ArrowLeft className="h-3.5 w-3.5" />

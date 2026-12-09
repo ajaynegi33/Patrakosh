@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff } from "lucide-react";
+import { ArrowLeft, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
 import { LoginFormSkeleton, PremiumSpinner } from "@/components/LoadingPrimitives";
 import { PatrakoshLogo } from "@/components/PatrakoshLogo";
@@ -26,7 +27,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (user) {
-      router.replace("/");
+      router.replace("/renewals");
       return;
     }
     let active = true;
@@ -74,12 +75,12 @@ export default function LoginPage() {
         });
         setSession(session);
         toast.success("Agency Owner account created");
-        router.replace("/");
+        router.replace("/renewals");
       } else {
         const session = await loginWithPassword({ email, password });
         setSession(session);
         toast.success(`Welcome back, ${session.user.fullName}`);
-        router.replace("/");
+        router.replace("/renewals");
       }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Authentication failed");
@@ -268,6 +269,16 @@ export default function LoginPage() {
             </button>
           </form>
         )}
+
+        <div className="mt-5 border-t border-[var(--border-subtle)] pt-4 text-center">
+          <Link
+            href="/"
+            className="link-hover inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)]"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            Back to Patrakosh home
+          </Link>
+        </div>
       </div>
     </div>
   );

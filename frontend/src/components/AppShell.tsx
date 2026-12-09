@@ -109,7 +109,7 @@ export function AppShell({ children }: AppShellProps) {
 
   const isOwner = user.role === "OWNER";
   const sidebarNavItems = [
-    { href: "/", label: "Renewals", icon: CalendarClock },
+    { href: "/renewals", label: "Renewals", icon: CalendarClock },
     { href: "/clients", label: "Clients", icon: Users },
     { href: "/policies/new", label: "New Policy", icon: FilePlus2 },
     ...(isOwner ? [{ href: "/import", label: "Import / Export", icon: FileSpreadsheet }] : []),
@@ -121,7 +121,7 @@ export function AppShell({ children }: AppShellProps) {
   ];
 
   const mobileTabItems = [
-    { href: "/", label: "Renewals", icon: CalendarClock },
+    { href: "/renewals", label: "Renewals", icon: CalendarClock },
     { href: "/clients", label: "Clients", icon: Users },
     { href: "/policies/new", label: "Add Policy", icon: FilePlus2 },
     {
@@ -132,7 +132,6 @@ export function AppShell({ children }: AppShellProps) {
   ];
 
   const isNavActive = (href: string) => {
-    if (href === "/") return pathname === "/";
     return pathname === href || pathname.startsWith(`${href}/`);
   };
 
@@ -246,7 +245,7 @@ export function AppShell({ children }: AppShellProps) {
         <div className="pk-sidebar-inner flex h-full min-w-0 flex-col overflow-hidden">
           {/* Sidebar Brand Header (40px mark anchored at x = 17px in both 248px & 76px states) */}
           <div className="flex items-center px-[17px] pt-5 pb-4">
-            <Link href="/" aria-label="Patrakosh Home" className="min-w-0">
+            <Link href="/renewals" aria-label="Patrakosh Renewals Desk" className="min-w-0">
               <PatrakoshLogo collapsed={collapsed} size="md" showTagline />
             </Link>
           </div>
@@ -377,7 +376,7 @@ export function AppShell({ children }: AppShellProps) {
               >
                 <Menu className="h-5 w-5" strokeWidth={1.85} />
               </button>
-              <Link href="/" className="min-w-0" aria-label="Patrakosh Home">
+              <Link href="/renewals" className="min-w-0" aria-label="Patrakosh Renewals Desk">
                 <PatrakoshLogo size="sm" />
               </Link>
             </div>

@@ -63,6 +63,8 @@
 /* Mobile-native platform baseline */
 html {
   color-scheme: light;
+  scroll-behavior: smooth;
+  scroll-padding-block-start: 76px;
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
   overscroll-behavior: none;
@@ -341,6 +343,10 @@ a,
 
 /* Reduced motion: drop transforms, preserve subtle opacity/color cues */
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
   .pressable,
   .pressable:active,
   dialog.patrakosh-dialog {
