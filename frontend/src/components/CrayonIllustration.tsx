@@ -4,7 +4,14 @@ export type CrayonIllustrationName =
   | "empty-vehicles"
   | "empty-vault"
   | "spot-csv-import"
-  | "spot-owner-lock";
+  | "spot-owner-lock"
+  | "home-renewal-calendar"
+  | "home-whatsapp-zero"
+  | "home-rc-lookup"
+  | "home-breakin-camera"
+  | "home-masked-aadhaar"
+  | "home-private-vault"
+  | "home-excel-export";
 
 interface CrayonIllustrationProps {
   name: CrayonIllustrationName;
